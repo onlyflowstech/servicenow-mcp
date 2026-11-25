@@ -121,6 +121,57 @@ describe("loadFieldTypes: why a table is unresolved", () => {
   });
 });
 
+describe("loadFieldTypes: a table with no readable row, beside a parent that could not be read", () => {
+  // The plan of a metadata tool: the table asked about, then the metadata
+  // tables. The account sees the asked table's row (its parent's row is
+  // hidden), no row of the metadata tables, not even sys_db_object's own, and
+  // is refused the view lookup.
+  const PLAN = ["u_asked", "sys_db_object", "sys_dictionary", "sys_documentation", "sys_choice"];
+  const WORLD: FieldTypeFixture = {
+    dictionary: [{ name: "u_other", element: "key", internal_type: "password2" }],
+    parents: { u_asked: ["u_hidden_parent"] },
+    hiddenRows: ["u_hidden_parent"],
+    absent: ["sys_db_object", "sys_dictionary", "sys_documentation", "sys_choice"],
+    views: {},
+  };
+  const refuseViews = (path: string) => (path.endsWith("/sys_db_view_table") ? http(403) : undefined);
+
+  it("says the metadata tables' rows were not shown, not that the view check was refused", async () => {
+    const { ops } = double(WORLD, refuseViews);
+    const types = await loadFieldTypes(ops, PLAN);
+    expect(types.problems?.get("u_asked")).toEqual({ kind: "chain", at: "u_asked", gap: "parent_unreadable" });
+    for (const table of PLAN.slice(1)) {
+      expect(types.problems?.get(table), table).toEqual({ kind: "read", read: "sys_db_object", failure: { kind: "refused", status: 200 } });
+    }
+  });
+
+  it("refuses with the parent gap and a remedy that fixes it, for every plan order", async () => {
+    const { ops } = double(WORLD, refuseViews);
+    const types = await loadFieldTypes(ops, PLAN);
+    for (const order of [PLAN, [...PLAN].reverse(), [PLAN[2]!, PLAN[0]!, PLAN[1]!]]) {
+      const refusal = fieldTypesRefusal(types, order);
+      expect(refusal.message).toContain('the parent table of "u_asked" could not be read');
+      expect(refusal.message).toContain("Grant the integration user read access to sys_db_object, or set");
+      expect(refusal.message).not.toContain("sys_db_view_table");
+      expect(refusal.policy).toBe(false);
+    }
+  });
+
+  it("still gives a refused view check for a name the read could see no table or view for", async () => {
+    // The anchor came back: the read worked, so a failed view check is the cause.
+    const { ops } = double({ ...WORLD, absent: ["u_ghost"], parents: {}, hiddenRows: [] }, refuseViews);
+    const types = await loadFieldTypes(ops, ["u_ghost"]);
+    expect(types.problems?.get("u_ghost")).toEqual({ kind: "read", read: "sys_db_view_table", failure: { kind: "refused", status: 403 } });
+    expect(fieldTypesRefusal(types, ["u_ghost"]).message).toContain("refused the sys_db_view_table read (HTTP 403)");
+  });
+
+  it("makes no read beyond the lookup's own three tables", async () => {
+    const { reads, ops } = double(WORLD, refuseViews);
+    await loadFieldTypes(ops, PLAN);
+    expect(new Set(reads.map((read) => read.path.split("/").at(-1)))).toEqual(new Set(["sys_dictionary", "sys_db_object", "sys_db_view_table"]));
+  });
+});
+
 describe("loadFieldTypes: chains are kept while the dictionary is unavailable", () => {
   const cached = (ops: ServiceNowOperations) =>
     createCachedServiceNowOperations(ops as never, `kept-${Math.random()}`, { ttlMs: 60_000, smallReadBytes: 0 });
@@ -240,7 +291,7 @@ describe("the causes the surfaces report", () => {
   const unavailable = (cause: FieldTypesReadFailure | undefined, problems?: Map<string, FieldTypesTableProblem>): FieldTypes =>
     ({ state: "unavailable", ...(cause === undefined ? {} : { cause }), ...(problems === undefined ? {} : { problems }) }) as FieldTypes;
 
-  it("picks a missing table first, then the dictionary, then a failed chain read, then a gap", () => {
+  it("picks a missing table first, then the dictionary, then a gap, then a failed read", () => {
     const problems = new Map<string, FieldTypesTableProblem>([
       ["u_a", { kind: "chain", at: "u_a", gap: "too_long" }],
       ["u_b", { kind: "read", failure: { kind: "failed" } }],
@@ -250,10 +301,26 @@ describe("the causes the surfaces report", () => {
     expect(text({ state: "available", tables: new Map(), problems })).toContain('Table "u_c" does not exist');
     problems.delete("u_c");
     expect(text(unavailable({ kind: "refused", status: 403 }, problems))).toContain("refused the sys_dictionary read (HTTP 403)");
-    expect(text({ state: "available", tables: new Map(), problems })).toContain("the sys_db_object read failed");
-    problems.delete("u_b");
     expect(text({ state: "available", tables: new Map(), problems })).toContain("12 tables deep");
+    problems.delete("u_a");
+    expect(text({ state: "available", tables: new Map(), problems })).toContain("the sys_db_object read failed");
     expect(text(unavailable(undefined))).toBe("Field types could not be read from the instance, so no values are returned.");
+  });
+
+  it("picks the first gap, then the first failed read, in the order the tables are given", () => {
+    const problems = new Map<string, FieldTypesTableProblem>([
+      ["u_a", { kind: "read", read: "sys_db_object", failure: { kind: "refused", status: 200 } }],
+      ["u_b", { kind: "chain", at: "u_b", gap: "parent_unreadable" }],
+      ["u_c", { kind: "chain", at: "u_c", gap: "malformed" }],
+      ["u_d", { kind: "read", read: "sys_db_view_table", failure: { kind: "refused", status: 403 } }],
+    ]);
+    const types = { state: "available", tables: new Map(), problems } as FieldTypes;
+    expect(fieldTypesRefusal(types, ["u_a", "u_b", "u_c", "u_d"]).message).toContain('the parent table of "u_b" could not be read');
+    expect(fieldTypesRefusal(types, ["u_d", "u_c", "u_b"]).message).toContain('the sys_db_object row of "u_c" does not name a valid parent');
+    problems.delete("u_b");
+    problems.delete("u_c");
+    expect(fieldTypesRefusal(types, ["u_d", "u_a"]).message).toContain("refused the sys_db_view_table read (HTTP 403)");
+    expect(fieldTypesRefusal(types, ["u_a", "u_d"]).message).toContain("sys_db_object");
   });
 
   it("audits a policy cause as a policy rejection, and nothing else", () => {

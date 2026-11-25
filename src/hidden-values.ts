@@ -925,14 +925,19 @@ function problemOf(
   if (brokenViews.has(table)) {
     return Object.freeze({ kind: "read", read: "sys_db_view_table", failure: Object.freeze({ kind: "failed" }) });
   }
+  // The chain read showed this user no sys_db_object rows at all (not even the
+  // anchor's): that is the cause, and a refused view check after it is
+  // secondary.
+  if (chain !== null) {
+    return Object.freeze({
+      kind: "read",
+      read: "sys_db_object",
+      failure: Object.freeze({ kind: "refused", status: 200 }),
+    });
+  }
   if (viewFailure !== undefined) return Object.freeze({ kind: "read", read: "sys_db_view_table", failure: viewFailure });
   // The read showed rows and found neither a table nor a view of this name.
-  if (chain === null) return Object.freeze({ kind: "not_found" });
-  return Object.freeze({
-    kind: "read",
-    read: "sys_db_object",
-    failure: Object.freeze({ kind: "refused", status: 200 }),
-  });
+  return Object.freeze({ kind: "not_found" });
 }
 
 /**
@@ -2012,7 +2017,7 @@ export interface FieldTypesRefusal {
  * Pick the one cause to report for a call over `tables` whose field types are
  * not usable, from what the loader found. A table that does not exist comes
  * first (the caller's to fix, and a retry cannot help), then the dictionary's
- * cause, then the first table's failed chain read, then its chain gap. The
+ * cause, then the first table's chain gap, then its failed read. The
  * result is a refusal; whether the call is refused at all is
  * {@link hiddenFieldScope}'s answer.
  */
@@ -2028,13 +2033,15 @@ export function fieldTypesRefusal(types: FieldTypes, tables: Iterable<string>): 
   if (types.state === "unavailable" && types.cause !== undefined) {
     return refusalFor({ surface: "dispatcher", optIn: true, failure: types.cause });
   }
-  const unreadable = withProblem("read");
-  if (unreadable !== undefined) {
-    return refusalFor({ surface: "dispatcher", optIn: true, table: unreadable, problem: problems!.get(unreadable)! });
-  }
+  // A parent table that could not be read comes before a failed read: its
+  // grant also covers the tables whose own rows are hidden.
   const gap = withProblem("chain");
   if (gap !== undefined) {
     return refusalFor({ surface: "dispatcher", optIn: true, table: gap, problem: problems!.get(gap)! });
+  }
+  const unreadable = withProblem("read");
+  if (unreadable !== undefined) {
+    return refusalFor({ surface: "dispatcher", optIn: true, table: unreadable, problem: problems!.get(unreadable)! });
   }
   return Object.freeze({
     message: CAUSELESS_MESSAGE,
