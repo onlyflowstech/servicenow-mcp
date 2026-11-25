@@ -135,8 +135,9 @@ describe("the refusal texts", () => {
     );
     expect(attachmentDownloadUnconfirmedMessage("ssh_credentials")).toBe(
       'Table access was denied by policy: sn_attach could not confirm which tables "ssh_credentials" extends, ' +
-        'so the download was refused. Try again later, or set "fieldTypes": { "dictionary": "not_required" } on ' +
-        "this profile to check the table name only."
+        'so the download was refused. Grant the integration user read access to sys_db_object, try again later, ' +
+        'or set "fieldTypes": { "dictionary": "not_required" } on this profile to check the table name only ' +
+        "when they can't be read."
     );
   });
 
@@ -308,12 +309,55 @@ describe("a chain that cannot be confirmed fails closed", () => {
 });
 
 describe('a profile with fieldTypes.dictionary "not_required"', () => {
-  it("gets the name check only: no chain read, and a descendant is downloaded", async () => {
-    const fake = fakeClient({ metadata: ownedBy("ssh_credentials") });
-    const result = await handler(download("ssh_credentials"), fake.client, config, context("not_required"));
-    expect(result.isError).toBeUndefined();
-    expect(fake.chainReads()).toEqual([]);
+  it.each(["ssh_credentials", "sys_ca_certificate", "u_deep", "zz_yyssh_credentials"])(
+    "still refuses %s when its chain can be read: one chain read, no attachment request",
+    async (table) => {
+      const fake = fakeClient({ metadata: ownedBy(table) });
+      const message = await refusal(handler(download(table), fake.client, config, context("not_required")));
+      expect(message).toBe(attachmentDownloadDeniedMessage(table));
+      expect(fake.chainReads()).toHaveLength(1);
+      expect(fake.reads).toHaveLength(1);
+      expect(fake.attachmentRequests()).toEqual([]);
+    }
+  );
+
+  const UNREADABLE: ReadonlyArray<readonly [string, Parameters<typeof fakeClient>[0]]> = [
+    ["no sys_db_object row", { lookup: LOOKUP }],
+    ["a hidden parent row", { lookup: { ...LOOKUP, parents: { incident: ["u_hidden"] }, hiddenRows: ["u_hidden"] } }],
+    ["a refused read", { chain: () => ({ data: { error: {} }, status: 403, headers: new Headers() }) }],
+    [
+      "a failed read",
+      {
+        chain: () => {
+          throw new Error("upstream down");
+        },
+      },
+    ],
+  ];
+
+  it.each(UNREADABLE)("falls back to the name check when the chain cannot be read: %s", async (cause, options) => {
+    // "No row" is a table the instance does not know; the others hide or fail a real one.
+    const owner = cause === "no sys_db_object row" ? "u_no_such_table" : "incident";
+    const fake = fakeClient({ ...options, metadata: ownedBy(owner) });
+    const result = await handler(download(owner), fake.client, config, context("not_required"));
+    expect(result.isError, cause).toBeUndefined();
+    expect(fake.chainReads()).toHaveLength(1);
     expect(fake.getRaw).toHaveBeenCalled();
+  });
+
+  it.each(UNREADABLE)("the same cause is a refusal under the default setting: %s", async (cause, options) => {
+    const owner = cause === "no sys_db_object row" ? "u_no_such_table" : "incident";
+    const fake = fakeClient({ ...options, metadata: ownedBy(owner) });
+    const message = await refusal(handler(download(owner), fake.client, config, context("required")));
+    expect(message).toBe(attachmentDownloadUnconfirmedMessage(owner));
+    expect(fake.attachmentRequests()).toEqual([]);
+  });
+
+  it("still refuses a name match with no request when the chain cannot be read", async () => {
+    const fake = fakeClient({ chain: () => ({ data: {}, status: 403, headers: new Headers() }), metadata: ownedBy("sys_certificate") });
+    const message = await refusal(handler(download("sys_certificate"), fake.client, config, context("not_required")));
+    expect(message).toBe(attachmentDownloadDeniedMessage("sys_certificate"));
+    expect(fake.reads).toEqual([]);
   });
 });
 
@@ -502,11 +546,46 @@ describe("through the dispatcher", () => {
     expect(harness.records.at(-1)).toMatchObject({ outcome: "policy_rejected", reason: "table_access_denied" });
   });
 
-  it('lets a profile with dictionary "not_required" download from a descendant, by name check only', async () => {
+  it('refuses a descendant under "not_required" when its chain can be read: one read, no attachment request', async () => {
     const harness = await connect({ owner: "ssh_credentials", fieldTypes: { dictionary: "not_required" } });
     const result = await harness.call("sn_attach", download("ssh_credentials"));
-    expect(result.isError, textOf(result)).toBeUndefined();
-    expect(harness.requests.some((request) => request.path.endsWith("/sys_db_object"))).toBe(false);
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(attachmentDownloadDeniedMessage("ssh_credentials"));
+    expect(harness.requests.map((request) => request.path)).toEqual(["/api/now/table/sys_db_object"]);
+    expect(harness.records.at(-1)).toMatchObject({ outcome: "policy_rejected" });
+  });
+
+  it('under "not_required" falls back to the name check when the chain cannot be read, and refuses a name match at the plan', async () => {
+    const harness = await connect({
+      owner: "incident",
+      fieldTypes: { dictionary: "not_required" },
+      respond: (request) =>
+        request.path === "/api/now/table/sys_db_object"
+          ? { data: { error: {} }, status: 403, headers: new Headers() }
+          : request.path === `/api/now/attachment/${ATTACHMENT_ID}`
+            ? { result: ownedBy("incident") }
+            : undefined,
+    });
+    const allowed = await harness.call("sn_attach", download("incident"));
+    expect(allowed.isError, textOf(allowed)).toBeUndefined();
+    harness.requests.length = 0;
+    const refused = await harness.call("sn_attach", download("sys_certificate"));
+    expect(refused.isError).toBe(true);
+    expect(harness.requests).toEqual([]);
+  });
+
+  it("refuses under the default setting when the chain cannot be read", async () => {
+    const harness = await connect({
+      owner: "incident",
+      respond: (request) =>
+        request.path === "/api/now/table/sys_db_object"
+          ? { data: { error: {} }, status: 403, headers: new Headers() }
+          : undefined,
+    });
+    const result = await harness.call("sn_attach", download("incident"));
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("could not confirm which tables");
+    expect(attachmentRequests(harness)).toEqual([]);
   });
 
   it("downloads an ordinary attachment with one chain read, lists and uploads without any", async () => {

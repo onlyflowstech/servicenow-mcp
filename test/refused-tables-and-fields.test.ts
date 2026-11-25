@@ -436,11 +436,12 @@ describe("attachment owners that extend a credential table or an unreachable one
     }
   });
 
-  it("downloads from a descendant under not_required, as that opt-out documents", async () => {
+  it("refuses a descendant under not_required when its chain can be read, after one read", async () => {
     const fake = fakeClient("sys_user_certificate");
-    const result = await handler(download("sys_user_certificate"), fake.client, config, context("not_required"));
-    expect(result.isError).toBeUndefined();
-    expect(fake.chainReads()).toEqual([]);
+    const message = await refusal(handler(download("sys_user_certificate"), fake.client, config, context("not_required")));
+    expect(message).toBe(denied("sys_user_certificate"));
+    expect(fake.chainReads()).toHaveLength(1);
+    expect(fake.attachmentRequests()).toEqual([]);
   });
 
   it("does not stop an ordinary or media-field download, and reads the file", async () => {

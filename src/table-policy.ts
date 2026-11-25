@@ -301,8 +301,9 @@ export function tablePolicyDenialMessage(error: TablePolicyError): string {
         ? `${DENIED_PREFIX}.`
         : `${DENIED_PREFIX}: ${tool} could not confirm which tables ` +
             `${table === undefined ? "the owning table" : `"${table}"`} extends, so the download was ` +
-            `refused. Try again later, or set "fieldTypes": { "dictionary": "not_required" } on this ` +
-            `profile to check the table name only.`;
+            `refused. Grant the integration user read access to sys_db_object, try again later, or set ` +
+            `"fieldTypes": { "dictionary": "not_required" } on this profile to check the table name only ` +
+            `when they can't be read.`;
     case "none_granted":
       return tool === undefined
         ? `${DENIED_PREFIX}.`

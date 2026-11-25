@@ -194,8 +194,11 @@ export async function handler(
  * `table` is a credential table or extends one, or when that cannot be
  * confirmed. The name is checked first and costs no request. The extension
  * chain of the table (with a `zz_yy` prefix removed) is then read through the
- * metadata memo, and a chain that is not complete is a refusal. A profile with
- * `fieldTypes.dictionary` "not_required" gets the name check only. A cancelled
+ * metadata memo, under every field-type setting. A confirmed chain with a
+ * credential table is refused and a confirmed clean chain is allowed. A chain
+ * that cannot be confirmed is refused, except on a profile with
+ * `fieldTypes.dictionary` "not_required", which falls back to the name check
+ * above. A failed read other than a cancellation refuses, and a cancelled
  * read rethrows.
  */
 async function refuseCredentialOwner(
@@ -217,10 +220,13 @@ async function refuseCredentialOwner(
     throw denial("owner_unconfirmed");
   }
   if (isCredentialAttachmentOwner(owner)) throw denial("unsupported_download", owner);
-  if (context.effectivePolicy?.fieldTypes?.dictionary === "not_required") return;
   const chain = await loadTableChain(client, attachmentOwnerBase(owner));
-  if (!chain.confirmed) throw denial("owner_unconfirmed", owner);
-  if (isCredentialTableHierarchy(chain.tables)) throw denial("unsupported_download", owner);
+  if (chain.confirmed) {
+    if (isCredentialTableHierarchy(chain.tables)) throw denial("unsupported_download", owner);
+    return;
+  }
+  if (context.effectivePolicy?.fieldTypes?.dictionary === "not_required") return;
+  throw denial("owner_unconfirmed", owner);
 }
 
 function isSafeLeafFilename(candidate: string): boolean {
