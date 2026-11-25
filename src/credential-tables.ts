@@ -32,6 +32,11 @@ export const CREDENTIAL_TABLE_PATTERNS: readonly string[] = Object.freeze([
   "sys_certificate",
   "sys_update_set_source",
   "sys_rest_message*",
+  "sys_user_session",
+  "v_user_session",
+  "sys_saved_user_session",
+  "sys_user_token",
+  "oauth_session_attribute",
 ]);
 
 /** True when `table` is on the credential-table list. A non-name is never one. */

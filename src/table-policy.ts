@@ -124,6 +124,27 @@ export const WRITE_NAMED_ONLY_TABLES: Readonly<Record<string, readonly string[]>
   sys_element_mapping: Object.freeze(["sn_atf_author"]),
 });
 
+/**
+ * Tables no tool reaches, for read or write, whatever the allowlist grants:
+ * "*" does not cover them and naming one does not either. A target whose
+ * related tables include one is refused too. A profile that names one still
+ * loads; only the use is refused.
+ */
+export const UNREACHABLE_TABLES: readonly string[] = Object.freeze([
+  "sys_user_session",
+  "v_user_session",
+  "sys_saved_user_session",
+  "sys_user_token",
+  "oauth_session_attribute",
+]);
+
+const UNREACHABLE_SET: ReadonlySet<string> = new Set(UNREACHABLE_TABLES);
+
+/** True when `table` is on {@link UNREACHABLE_TABLES}. */
+export function isUnreachableTable(table: string): boolean {
+  return UNREACHABLE_SET.has(table);
+}
+
 const ISSUED_TABLE_POLICY_ERRORS = new WeakSet<object>();
 const ISSUED_TABLE_POLICIES = new WeakSet<object>();
 
@@ -361,9 +382,18 @@ export function authorizeTableAccess(
         ? policy.readTables
         : policy.writeTables;
     const denied = (
-      reason: "not_granted" | "named_only" | "tool_not_bound"
+      reason: "not_granted" | "named_only" | "tool_not_bound" | "unsupported_table"
     ): TablePolicyError =>
       new TablePolicyError({ reason, operation, table, tool: authorizedTool });
+    // Before the allowlist: no grant reaches these, so the answer must not
+    // depend on what the profile grants.
+    const target = policy.targets.find((entry) => entry.table === table);
+    if (
+      UNREACHABLE_SET.has(table) ||
+      target?.relatedTables.some((related) => UNREACHABLE_SET.has(related)) === true
+    ) {
+      throw denied("unsupported_table");
+    }
     if (!allowlistGrantsTable(allowlist, table, operation, authorizedTool)) {
       // A "*" grant is present but does not reach this table: say so, because
       // "no grant" would read as though the wildcard were missing.
@@ -373,7 +403,6 @@ export function authorizeTableAccess(
           : "not_granted"
       );
     }
-    const target = policy.targets.find((entry) => entry.table === table);
     if (!target) {
       // The table passed allowlistGrantsTable above, so under "*" it is
       // either covered by it or, for a named-only table, named.

@@ -1746,6 +1746,25 @@ export function hiddenFieldScope(
   };
 }
 
+/**
+ * The first of `tables` whose resolved extension chain, or whose view's joined
+ * tables' chains, include a table `matches` accepts; undefined when none does.
+ * It reads only what the scope already holds: no request.
+ */
+export function scopeTableBehind(
+  scope: HiddenFieldScope,
+  tables: Iterable<string>,
+  matches: (table: string) => boolean
+): string | undefined {
+  for (const candidate of tables) {
+    const table = normalizeName(candidate);
+    if (table === undefined) continue;
+    if (scope.hierarchies?.get(table)?.some(matches) === true) return table;
+    if (scope.views?.get(table)?.some((source) => source.hierarchy.some(matches)) === true) return table;
+  }
+  return undefined;
+}
+
 const EMPTY_SET: ReadonlySet<string> = Object.freeze(new Set<string>()) as ReadonlySet<string>;
 
 // ── Refusal and warning texts ──────────────────────────────────────

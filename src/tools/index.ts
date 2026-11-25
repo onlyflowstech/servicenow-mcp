@@ -30,6 +30,7 @@ import {
   hiddenFieldScope as hiddenFieldScopeFor,
   loadFieldTypes,
   runWithHiddenFieldScope,
+  scopeTableBehind,
   type FieldTypes,
   type HiddenFieldScope,
 } from "../hidden-values.js";
@@ -78,8 +79,10 @@ import {
 } from "../profile-manager.js";
 import type { McpServerRegistrationSurface } from "../server.js";
 import {
+  TablePolicyError,
   authorizeTableAccessPlan,
   isTablePolicyError,
+  isUnreachableTable,
   tablePolicyDenialMessage,
 } from "../table-policy.js";
 import { StructuredQueryError } from "../structured-query.js";
@@ -753,6 +756,19 @@ function registerStandardTool(
           });
         }
         hiddenFieldScope = resolved.scope;
+        // A table that extends one no tool reaches, or a view that joins one,
+        // is refused like the table itself. The scope already holds the chains.
+        const behind = scopeTableBehind(hiddenFieldScope, tables, isUnreachableTable);
+        if (behind !== undefined) {
+          return policyRejection(
+            new TablePolicyError({
+              reason: "unsupported_table",
+              operation: access.requests.find((entry) => entry.table === behind)?.operation ?? "read",
+              table: behind,
+              tool: tool.definition.name,
+            })
+          );
+        }
         try {
           access = runWithHiddenFieldScope(hiddenFieldScope, resolvePlan);
         } catch (error) {
