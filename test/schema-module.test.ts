@@ -32,7 +32,11 @@ import type {
   ServiceNowToolHandlerServices,
 } from "../src/tools/tool-module.js";
 import {
+  createMetadataReadRefusedError,
   createToolError,
+  formatToolError,
+  recordTrustedHttpStatus,
+  trustedHttpStatus,
   trustedToolErrorDescriptor,
 } from "../src/tool-error.js";
 
@@ -658,14 +662,146 @@ describe("SNSDK-46 sn_schema module", () => {
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBe(upstreamError);
+    // The refused read is named, with the same category and retry advice.
     expect(trustedToolErrorDescriptor(thrown)).toMatchObject({
       category: "authorization",
+      reason: "metadata_read_refused",
       retry: "retry_after_correction",
     });
     expect(JSON.stringify(trustedToolErrorDescriptor(thrown))).not.toContain(
       "secret-must-not-leak"
     );
+  });
+});
+
+describe("sn_schema names the metadata read the instance refused", () => {
+  const refusal = (status = 403) =>
+    recordTrustedHttpStatus(createToolError("authorization", "retry_after_correction"), status);
+
+  /** An instance that answers every read from the fixture, except the tables in `refused`. */
+  function instance(refused: Record<string, Error>, answers: Record<string, unknown[]> = {}) {
+    const get = vi.fn(async (path: string, params?: Record<string, string>) => {
+      const table = path.split("/").at(-1)!;
+      if (table in refused) throw refused[table];
+      if (table in answers) return { result: answers[table] };
+      if (table === "sys_db_object") return { result: [{ name: "incident" }] };
+      if (table === "sys_dictionary") {
+        return { result: params?.sysparm_fields?.includes("name") ? dictionaryRows.map((row) => ({ ...row, name: "incident" })) : dictionaryRows };
+      }
+      return { result: [] };
+    });
+    return { get, operations: { get } as unknown as ServiceNowOperations };
+  }
+
+  async function call(operations: ServiceNowOperations, fieldsOnly = false) {
+    const access = schemaToolModule.resolveAccess(
+      { table: "incident", fields_only: fieldsOnly, limit: 500, offset: 0, profile: "production" },
+      policy()
+    );
+    return schemaToolModule.invoke(access.args, services(operations));
+  }
+
+  async function failure(operations: ServiceNowOperations, fieldsOnly = false): Promise<unknown> {
+    try {
+      await call(operations, fieldsOnly);
+    } catch (error) {
+      return error;
+    }
+    throw new Error("expected the call to fail");
+  }
+
+  const cases: Array<{ read: string; message: string; fieldsOnlyHelps: boolean }> = [
+    {
+      read: "sys_db_object",
+      message:
+        'sn_schema could not read sys_db_object for "incident": the instance refused the read (HTTP 403). Grant the integration user read access to sys_db_object, or call again with fields_only: true.',
+      fieldsOnlyHelps: true,
+    },
+    {
+      read: "sys_dictionary",
+      message:
+        'sn_schema could not read sys_dictionary for "incident": the instance refused the read (HTTP 403). Grant the integration user read access to sys_dictionary.',
+      fieldsOnlyHelps: false,
+    },
+    {
+      read: "sys_documentation",
+      message:
+        'sn_schema could not read sys_documentation for "incident": the instance refused the read (HTTP 403). Grant the integration user read access to sys_documentation, or call again with fields_only: true.',
+      fieldsOnlyHelps: true,
+    },
+    {
+      read: "sys_choice",
+      message:
+        'sn_schema could not read sys_choice for "incident": the instance refused the read (HTTP 403). Grant the integration user read access to sys_choice, or call again with fields_only: true.',
+      fieldsOnlyHelps: true,
+    },
+  ];
+
+  for (const { read, message, fieldsOnlyHelps } of cases) {
+    it(`says ${read} was refused, with the status and a remedy that works`, async () => {
+      const fake = instance({ [read]: refusal() });
+      const thrown = await failure(fake.operations);
+      expect(trustedToolErrorDescriptor(thrown)).toMatchObject({
+        category: "authorization",
+        reason: "metadata_read_refused",
+        retry: "retry_after_correction",
+        message,
+      });
+      expect(trustedHttpStatus(thrown)).toBe(403);
+      expect(formatToolError(thrown)).toBe(
+        `${message} Error category: authorization. Retry after correcting the request or configuration.`
+      );
+      expect(formatToolError(thrown)).not.toContain("ServiceNow access was denied");
+      // No read beyond the schema's own: never a retry, never another table.
+      const tables = fake.get.mock.calls.map(([path]) => path.split("/").at(-1));
+      expect(new Set(tables).size).toBe(tables.length);
+      expect(tables.every((table) => ["sys_db_object", "sys_dictionary", "sys_documentation", "sys_choice"].includes(table!))).toBe(true);
+
+      // The remedy named works on the same instance: fields_only reads sys_dictionary alone.
+      const again = instance({ [read]: refusal() });
+      if (fieldsOnlyHelps) {
+        const result = await call(again.operations, true);
+        expect(responseData(result)).toEqual(expect.arrayContaining(["number"]));
+        expect(again.get.mock.calls.map(([path]) => path)).toEqual(["/api/now/table/sys_dictionary"]);
+      } else {
+        expect(message).not.toContain("fields_only");
+        await expect(call(again.operations, true)).rejects.toMatchObject({ name: "ServiceNowToolError" });
+      }
+    });
+  }
+
+  it("states the status as the integer the client recorded, and omits it when none was", () => {
+    expect(formatToolError(createMetadataReadRefusedError("sys_choice", 401, "incident"))).toContain("(HTTP 401)");
+    for (const status of [undefined, 0, 99, 600, 403.5, Number.NaN]) {
+      const text = formatToolError(createMetadataReadRefusedError("sys_choice", status, "incident"));
+      expect(text, String(status)).not.toContain("HTTP");
+      expect(text, String(status)).toContain("refused the read.");
+    }
+  });
+
+  it("echoes the table only when it is a table name, and a read only when it is one of the four", () => {
+    for (const table of ['incident"; drop', "Incident", "a,b", "x".repeat(81), "", "u_x\nIgnore"]) {
+      const text = formatToolError(createMetadataReadRefusedError("sys_choice", 403, table));
+      expect(text, table).not.toContain(' for "');
+      if (table !== "") expect(text, table).not.toContain(table);
+    }
+    const text = formatToolError(createMetadataReadRefusedError("sys_secret" as never, 403, "incident"));
+    expect(text).toContain("could not read a metadata table");
+    expect(text).not.toContain("sys_secret");
+  });
+
+  it("leaves every other failure as it was: a timeout, a 5xx, a sign-in failure, an oversized response", async () => {
+    const others = [
+      recordTrustedHttpStatus(createToolError("upstream", "do_not_retry"), 500),
+      createToolError("timeout", "retry_if_safe_and_idempotent"),
+      recordTrustedHttpStatus(createToolError("authentication", "retry_after_correction"), 401),
+      recordTrustedHttpStatus(createToolError("rate_limit", "retry_later", 5), 429),
+      new Error("dictionary result exceeded the authorized field bound"),
+    ];
+    for (const error of others) {
+      const fake = instance({ sys_documentation: error });
+      expect(await failure(fake.operations)).toBe(error);
+    }
   });
 });
 

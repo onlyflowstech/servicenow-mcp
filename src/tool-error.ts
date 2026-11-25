@@ -49,7 +49,8 @@ export type ToolErrorReason =
   | "max_response_bytes_too_small"
   | "ambiguous_ci_name"
   | "start_ci_required"
-  | "argument_too_long";
+  | "argument_too_long"
+  | "metadata_read_refused";
 
 export interface ToolErrorDescriptor {
   readonly category: ToolErrorCategory;
@@ -329,6 +330,46 @@ export function createArgumentTooLongError(argument: "ci_name" | "type" | "class
     message: `The ${name} argument is longer than ${Number.isSafeInteger(max) ? max : 0} characters. Shorten it and try again.`,
     retry: "retry_after_correction",
   });
+}
+
+/** The metadata tables `sn_schema` reads beside the table it describes. */
+export type SchemaMetadataRead = "sys_db_object" | "sys_dictionary" | "sys_documentation" | "sys_choice";
+
+const SCHEMA_METADATA_READS: ReadonlySet<string> = new Set([
+  "sys_db_object",
+  "sys_dictionary",
+  "sys_documentation",
+  "sys_choice",
+]);
+const TABLE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,79}$/u;
+
+/**
+ * Issue the trusted authorization error for a metadata read the instance
+ * refused while `sn_schema` described `table`. It names the refused read, the
+ * integer HTTP status and the table (only when it is a table name), and says
+ * what would work: a grant on the refused read, or `fields_only: true` where
+ * that skips the read. `sys_dictionary` is read either way, so only the grant
+ * helps there. No upstream text is part of it.
+ */
+export function createMetadataReadRefusedError(
+  read: SchemaMetadataRead,
+  status: number | undefined,
+  table: string
+): Error {
+  const source = SCHEMA_METADATA_READS.has(read) ? read : "a metadata table";
+  const subject = typeof table === "string" && TABLE_NAME_PATTERN.test(table) ? ` for "${table}"` : "";
+  const httpStatus = typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
+  const code = httpStatus === undefined ? "" : ` (HTTP ${httpStatus})`;
+  const grant = `Grant the integration user read access to ${source}`;
+  const error = issue({
+    category: "authorization",
+    reason: "metadata_read_refused",
+    message:
+      `sn_schema could not read ${source}${subject}: the instance refused the read${code}. ` +
+      (source === "sys_dictionary" ? `${grant}.` : `${grant}, or call again with fields_only: true.`),
+    retry: "retry_after_correction",
+  });
+  return httpStatus === undefined ? error : recordTrustedHttpStatus(error, httpStatus);
 }
 
 /** Issue the trusted error for a traversal given neither `ci_name` nor `sys_id`. */

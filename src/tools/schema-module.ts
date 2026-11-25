@@ -27,6 +27,12 @@ import {
   type FieldSelection,
 } from "../field-policy.js";
 import { resolveToolTableAccess } from "../tool-table-access.js";
+import {
+  createMetadataReadRefusedError,
+  trustedHttpStatus,
+  trustedToolErrorDescriptor,
+  type SchemaMetadataRead,
+} from "../tool-error.js";
 import { escapeQueryValue, ok } from "../utils.js";
 import {
   envelopeCompatibilityResult,
@@ -282,11 +288,15 @@ async function loadSchemaMetadata(
   }
 
   const hierarchy = enrich
-    ? await resolveTableHierarchy(client, table, MAX_SCHEMA_HIERARCHY_DEPTH, forceRecache)
+    ? await namingRefusedRead("sys_db_object", table, () =>
+        resolveTableHierarchy(client, table, MAX_SCHEMA_HIERARCHY_DEPTH, forceRecache)
+      )
     : Object.freeze([table]);
-  const rows = enrich
-    ? await fetchDictionaryRows(client, hierarchy, readableFields, forceRecache)
-    : await fetchLocalDictionaryRows(client, table, readableFields, forceRecache);
+  const rows = await namingRefusedRead("sys_dictionary", table, () =>
+    enrich
+      ? fetchDictionaryRows(client, hierarchy, readableFields, forceRecache)
+      : fetchLocalDictionaryRows(client, table, readableFields, forceRecache)
+  );
   const enriched = enrich
     ? await enrichSchemaRows(client, table, readableFields, rows, forceRecache)
     : rows;
@@ -311,6 +321,27 @@ async function loadSchemaMetadata(
     }
   }
   return snapshot;
+}
+
+/**
+ * Run one of the metadata reads. When the instance refused it (an issued
+ * authorization error), say which read, with its HTTP status and the remedy;
+ * any other failure, a timeout, a 5xx or an oversized response, passes
+ * through unchanged. It makes no read of its own.
+ */
+async function namingRefusedRead<T>(
+  read: SchemaMetadataRead,
+  table: string,
+  run: () => Promise<T>
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (trustedToolErrorDescriptor(error)?.category === "authorization") {
+      throw createMetadataReadRefusedError(read, trustedHttpStatus(error), table);
+    }
+    throw error;
+  }
 }
 
 async function fetchLocalDictionaryRows(
@@ -409,8 +440,12 @@ async function enrichSchemaRows(
   rows: readonly Record<string, unknown>[],
   forceRecache: boolean
 ): Promise<readonly Record<string, unknown>[]> {
-  const labels = await fetchDocumentation(client, table, readableFields, forceRecache);
-  const choices = await fetchChoices(client, table, readableFields, forceRecache);
+  const labels = await namingRefusedRead("sys_documentation", table, () =>
+    fetchDocumentation(client, table, readableFields, forceRecache)
+  );
+  const choices = await namingRefusedRead("sys_choice", table, () =>
+    fetchChoices(client, table, readableFields, forceRecache)
+  );
   return rows.map((row) => {
     const field = typeof row.element === "string" ? row.element : "";
     return {
