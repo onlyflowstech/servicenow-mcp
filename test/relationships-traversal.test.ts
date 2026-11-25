@@ -956,6 +956,23 @@ describe("max_response_bytes", () => {
     expect(structured.data.meta.map_omitted_cis).toBeGreaterThan(0);
   });
 
+  it("keeps the total of a complete walk when the page is cut to the byte budget", async () => {
+    const parsed = schema.parse({ sys_id: id("R"), depth: 1, limit: 400, max_response_bytes: 8_000 });
+    const handled = await handler(parsed, listing(400).client, settings);
+    // The tool's own answer: the whole list was walked, so it knows the count.
+    const own = JSON.parse((handled.content[0] as { text: string }).text) as Output;
+    expect(own.meta).toMatchObject({ total: 400, has_more: false, traversal_truncated: false });
+    // After the size fit: the page is short and the envelope offers the rest,
+    // and the total is still the full count, not the page's.
+    const { result } = await finalized({ max_response_bytes: 8_000 });
+    const structured = result!.structuredContent as { data: Output; metadata: Record<string, Row> };
+    const kept = structured.data.relationships.length;
+    expect(kept).toBeGreaterThan(0);
+    expect(kept).toBeLessThan(400);
+    expect(structured.data.meta).toMatchObject({ total: 400, has_more: true, next_offset: kept, traversal_truncated: false });
+    expect(structured.metadata.truncation).toMatchObject({ reason: "byte_limit" });
+  });
+
   it("returns the whole page at the default budget and more of the map at the maximum", async () => {
     const atDefault = await finalized({ map: true }, 100);
     const defaultData = (atDefault.result!.structuredContent as { data: Output }).data;

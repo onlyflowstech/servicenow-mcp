@@ -821,8 +821,9 @@ to `depth` (1 to 5, default `SN_REL_DEPTH` or 3).
   the page needs: it stops once the page and one more CI are known, which is
   what makes `has_more` true, and it asks for no more relationship rows and
   CIs than that takes. `meta.total`, the number of CIs, is given only when the
-  whole list is known: not while `has_more` is true, and not when a limit
-  stopped the walk. `traversal_truncated` is set only when a limit
+  whole list was walked: it is left out when the walk stopped at the page (more
+  CIs may follow) or a limit stopped it. A page cut to `max_response_bytes`
+  keeps the total of a complete walk. `traversal_truncated` is set only when a limit
   stopped the walk before the page was full or the depth was reached.
 - **Relationship types.** Each relationship row is read with its ends as bare
   sys_ids and its type's name (a dot-walk of `type`); no display value of a CI

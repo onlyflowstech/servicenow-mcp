@@ -735,9 +735,12 @@ export async function traverseRelationships(
     meta: {
       depth: maxDepth,
       direction,
-      // Only when the whole list is known: the walk stops once the page and
-      // one more CI are known, and a limit may stop it earlier, so any other
-      // count would depend on where it stopped.
+      // Only when the walk listed every CI: no CI beyond the page was found
+      // (`hasMore` here is the tool's own, before the response is fitted to
+      // `max_response_bytes`) and no limit stopped it. Then `shown.length` is
+      // the full count, never offset + limit + 1 and never a cap. The size fit
+      // may later cut the page and set the envelope's `has_more`; the total
+      // of a complete walk is still the total.
       ...(!hasMore && truncatedBy === undefined ? { total: shown.length } : {}),
       offset: args.offset,
       limit: args.limit,

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sn_schema` says which metadata read the instance refused (`sys_db_object`, `sys_dictionary`, `sys_documentation` or `sys_choice`), with the HTTP status, instead of a general access-denied message. It names the grant to make, and `fields_only: true` where that skips the read: it needs only `sys_dictionary`.
 - A parameter a tool doesn't take now gets an input-validation error that names it (up to three, then a count). A raw `query` still gets the structured-query hint.
 - `sn_platform_view` names the argument that is missing, not allowed for the view (with what the view takes), or malformed, instead of a general conflict message.
-- `sn_relationships` gives `meta.total` only when the whole list is known: it is left out while `has_more` is true and when a limit stopped the walk. It had been a count that depended on where the walk stopped.
+- `sn_relationships` gives `meta.total` only when the whole list was walked: it is left out when the walk stopped at the page (more CIs may follow) and when a limit stopped it. It had been a count that depended on where the walk stopped.
 - Docs: a table whose chain is longer than 12 tables is treated the same way as one whose parent tables can't be read.
 
 ## [2.4.0] — 2026-11-25
