@@ -558,6 +558,30 @@ describe("fan-out beyond one page", () => {
     expect(rows.data!.meta.traversal_truncated).toBe(true);
     expect(rows.data!.meta).not.toHaveProperty("total");
   });
+
+  it("gives a total exactly when the list is complete: neither has_more nor traversal_truncated", async () => {
+    const limits = { ...TRAVERSAL_LIMITS, maxCis: 12 };
+    const cases = [
+      // [label, instance, args, limits, has_more, traversal_truncated]
+      ["a whole small list", hub(5), { limit: 50 }, TRAVERSAL_LIMITS, false, false],
+      ["a page with more behind it", hub(30), { limit: 5 }, TRAVERSAL_LIMITS, true, false],
+      ["a cap that stopped the walk", hub(30), { limit: 50 }, limits, false, true],
+      ["a page the cap ends exactly", hub(30), { limit: 12 }, limits, false, true],
+      ["the last page of a list", hub(7), { limit: 5, offset: 5 }, TRAVERSAL_LIMITS, false, false],
+    ] as const;
+    for (const [label, instance, extra, limit, hasMore, truncated] of cases) {
+      const { data } = await run(instance, { sys_id: id("hub"), depth: 2, direction: "downstream", ...extra }, limit);
+      expect(data!.meta, label).toMatchObject({ has_more: hasMore, traversal_truncated: truncated });
+      if (!hasMore && !truncated) expect(typeof (data!.meta as { total?: unknown }).total, label).toBe("number");
+      else expect(data!.meta, label).not.toHaveProperty("total");
+    }
+    // The complete lists' totals are the whole list, not the page.
+    const whole = await run(hub(5), { sys_id: id("hub"), depth: 2, direction: "downstream", limit: 50 });
+    expect(whole.data!.meta).toMatchObject({ total: 5 });
+    const last = await run(hub(7), { sys_id: id("hub"), depth: 2, direction: "downstream", limit: 5, offset: 5 });
+    expect(last.data!.relationships).toHaveLength(2);
+    expect(last.data!.meta).toMatchObject({ total: 7 });
+  });
 });
 
 describe("argument lengths", () => {
