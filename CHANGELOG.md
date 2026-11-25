@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `sn_attach` downloads first read the owning table's parent tables from `sys_db_object` (one cached read). Where the integration user can't read them, the download is refused unless the profile sets `"fieldTypes": { "dictionary": "not_required" }`.
+
 ### Fixed
 
 - Read tools name a parent table that couldn't be read as such when the instance leaves the parent's link, or its name, out of a table's `sys_db_object` row. It had been reported as a row that doesn't name a valid parent, with no grant offered. Values stay hidden in every case.
@@ -19,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Read tools and attachment downloads refuse more platform tables and fields that can hold credentials.
+- Read and write tools refuse more platform tables and fields that can hold credentials, and so do attachment downloads.
 
 ## [2.4.0] — 2026-11-25
 

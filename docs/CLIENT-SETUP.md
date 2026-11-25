@@ -250,9 +250,12 @@ policy allows them. See the
 [field policy reference](../README.md#field-policy).
 
 `grant` refuses `*` and rejects anything that is not a valid table name. It
-does **not** refuse any particular table: `tableAccess` is the sole table-level
-authority, so a grant of `sys_script`, `sys_user_role`, or a credential table is
-honored and bounded only by the integration account's ServiceNow roles. Grant
+does **not** refuse a table by name, and `tableAccess` is the sole table-level
+authority, apart from a few platform tables that no grant reaches and attachment
+downloads from credential tables or tables that extend them. A grant of
+`sys_script`, `sys_user_role`, or a credential table for reading and writing
+records is honored and bounded only by the integration account's ServiceNow
+roles. Grant
 the narrowest set that does the job. A wildcard allowlist additionally skips
 both the per-tool binding and the related-table closure check; configure one
 deliberately in the profile file after reading `PRODUCTION-SECURITY.md`.

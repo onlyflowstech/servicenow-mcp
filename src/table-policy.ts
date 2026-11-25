@@ -3,11 +3,13 @@
  *
  * Policies contain separate read and write allowlists. Each allowlist accepts
  * exact table names or the literal "*" to allow every table for that operation.
- * The per-profile configuration is the sole MCP-side authority over which
- * tables are reachable: this module carries no built-in table denials, because
- * ServiceNow evaluates its own ACLs per authenticated user on every request and
- * a second hard-coded layer here would silently override what an operator
- * deliberately configured.
+ * Apart from a few platform tables that no grant reaches
+ * (UNREACHABLE_TABLES), and the tables a "*" grant does not cover
+ * (NAMED_ONLY_TABLES, WRITE_NAMED_ONLY_TABLES), the per-profile configuration
+ * is the sole MCP-side authority over which tables are reachable.
+ * ServiceNow evaluates its own ACLs per authenticated user on every request,
+ * and further hard-coded layers here would silently override what an operator
+ * deliberately configured, so the lists are kept short.
  *
  * @module table-policy
  */

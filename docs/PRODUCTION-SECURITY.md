@@ -499,7 +499,9 @@ type, and `value` is never a filter, order or group field there.
   `SN_FIELD_TYPES_DICTIONARY=not_required` for the environment profile) lets
   those calls run with name-only hiding instead. The server warns at startup
   and each time it falls back, and the policy card flags the profile. Approve it only
-  where the granted tables hold no password-type field.
+  where the granted tables hold no password-type field. Attachment downloads
+  still read the owning table's parent tables, and check the owning table by
+  name only where those can't be read.
 - A value whose secrecy is set per record, rather than by the field's
   dictionary type, is not recognised by type. Where a granted table holds such
   values, narrow the field with field policy.

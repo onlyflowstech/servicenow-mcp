@@ -421,11 +421,12 @@ rules. File-backed profiles use a `tableAccess` object in
 `~/.servicenow-mcp/config.json`; the explicit `SN_PROFILE_NAME` environment
 profile maps `SN_ALLOWED_READ_TABLES` and `SN_ALLOWED_WRITE_TABLES` into that
 one profile only when no profile file exists. A profile with no table rules
-denies all. Use exact table names or the literal `*` for a broad grant. There is
-no built-in list of tables the server refuses unconditionally: `tableAccess`
-plus ServiceNow's own per-user ACLs decide everything, so a granted table is
-reachable and least privilege lives in the grant and in the integration
-account's roles. Both
+denies all. Use exact table names or the literal `*` for a broad grant. Apart
+from a few platform tables that no grant reaches, and attachment downloads from
+credential tables or tables that extend them, there is no built-in list of
+tables the server refuses unconditionally: `tableAccess` plus ServiceNow's own
+per-user ACLs decide, so a granted table is reachable and least privilege lives
+in the grant and in the integration account's roles. Both
 variables are comma-separated and default to an empty allowlist. Read and write grants
 are independent: a table listed for reads is not writable, and a table listed
 for writes is not implicitly readable. Every caller-addressable name must also
@@ -474,9 +475,10 @@ intentional; write field wildcards do not imply read field access or table
 write access.
 
 The service normalizes identifiers and rejects malformed entries. It does not
-refuse any particular table: since 2.0 there is no built-in deny list, so a
-credential, authentication, or role-grant table configured in `tableAccess` is
-granted, bounded only by the integration account's ServiceNow roles.
+refuse a table by name: since 2.0 there is no built-in deny list beyond a few
+platform tables that no grant reaches, so a credential, authentication, or
+role-grant table configured in `tableAccess` is granted for records, bounded
+only by the integration account's ServiceNow roles.
 Multi-table tools must have their complete operation plan authorized before the
 first ServiceNow client access. `sn_nl` remains denied without a complete typed
 side-effect plan. Legacy ATF execution actions return migration guidance; use
