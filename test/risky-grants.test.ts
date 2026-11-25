@@ -38,9 +38,9 @@ describe("server-side script tables in the risky-write list", () => {
 });
 
 describe("the MID Server queue in the risky-write list", () => {
-  it("lists ecc_queue, and a write wildcard covers it", () => {
+  it("lists ecc_queue, and a write wildcard does not cover it", () => {
     expect(RISKY_WRITE_TABLES).toContain("ecc_queue");
-    expect(riskyWriteTables(["*"])).toContain("ecc_queue");
+    expect(riskyWriteTables(["*"])).not.toContain("ecc_queue");
   });
 
   it("flags ecc_queue and its numbered rotation shards when named", () => {
@@ -63,9 +63,57 @@ describe("the MID Server queue in the risky-write list", () => {
     const named = riskyGrantWarning(["ecc_queue0001"], "dev");
     expect(named).toContain("privilege-sensitive tables: ecc_queue0001");
     expect(named).toContain(MID_SERVER_QUEUE_NOTE);
-    expect(riskyGrantWarning(["*"], "dev")).toContain(MID_SERVER_QUEUE_NOTE);
+    // A "*" write grant leaves the queue out, so it says nothing of it.
+    expect(riskyGrantWarning(["*"], "dev")).not.toContain(MID_SERVER_QUEUE_NOTE);
+    expect(riskyGrantWarning(["*", "ecc_queue"], "dev")).toContain(MID_SERVER_QUEUE_NOTE);
     expect(riskyGrantWarning(["sys_script"], "dev")).not.toContain(MID_SERVER_QUEUE_NOTE);
     expect(riskyGrantWarning(["incident"], "dev")).toBeUndefined();
     expect(MID_SERVER_QUEUE_NOTE).toBe("Records written to ecc_queue can run commands on MID Server hosts.");
+  });
+});
+
+describe("scheduled-job tables and the write wildcard", () => {
+  const NAMED = [
+    "sysauto",
+    "sysauto_script",
+    "sysauto_template",
+    "sysauto_x_acme_job",
+    "scheduled_data_export",
+    "scheduled_data_import",
+    "scheduled_import_set",
+    "cds_client_schedule",
+    "ml_training_request_schedule",
+    "sys_cs_timer_event",
+    "sys_trigger",
+  ];
+
+  it.each(NAMED)("flags %s when named", (table) => {
+    expect(riskyWriteTables([table, "incident"])).toEqual([table]);
+    expect(riskyGrantWarning([table], "dev")).toContain(`privilege-sensitive tables: ${table}`);
+  });
+
+  it("lists, under \"*\", only the risky tables that need not be named", () => {
+    const listed = riskyWriteTables(["*"]);
+    for (const table of ["sysauto_script", "sys_trigger", "ecc_queue"]) expect(listed).not.toContain(table);
+    expect(listed).toContain("sys_script");
+    expect(listed).toContain("sys_user_has_role");
+    expect(listed.length).toBe(RISKY_WRITE_TABLES.length - 3);
+  });
+
+  it("lists the tables a \"*\" grant also names", () => {
+    const listed = riskyWriteTables(["*", "sysauto_script", "ecc_queue0003", "incident"]);
+    expect(listed).toContain("sys_script");
+    expect(listed).toContain("sysauto_script");
+    expect(listed).toContain("ecc_queue0003");
+    expect(listed).not.toContain("incident");
+    expect(listed).not.toContain("*");
+    expect(new Set(listed).size).toBe(listed.length);
+  });
+
+  it("words the wildcard note without claiming every table", () => {
+    const warning = riskyGrantWarning(["*"], "dev") ?? "";
+    expect(warning).toContain('(through the "*" write wildcard, which covers every table that need not be named)');
+    expect(warning).not.toContain("sysauto_script");
+    expect(warning).not.toContain("sys_trigger");
   });
 });

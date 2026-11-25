@@ -348,8 +348,14 @@ describe("policy card matches the enforced policy", () => {
     const result = card({ readTables: ["*"], writeTables: ["*"], targets: [] });
     expect(result.write_all_tables).toBe(true);
     expect(result.risky_write_tables).toContain("sys_user_has_role");
-    expect(result.risky_write_tables).toContain("ecc_queue");
-    expect(renderPolicyCard(result)).toContain("Records written to ecc_queue can run commands on MID Server hosts.");
+    // A "*" write grant leaves the queue and the scheduled-job tables out.
+    for (const table of ["ecc_queue", "sys_trigger", "sysauto_script"]) {
+      expect(result.risky_write_tables).not.toContain(table);
+    }
+    expect(renderPolicyCard(result)).not.toContain("Records written to ecc_queue can run commands on MID Server hosts.");
+    const named = card({ readTables: ["*"], writeTables: ["*", "ecc_queue"], targets: [] });
+    expect(named.risky_write_tables).toContain("ecc_queue");
+    expect(renderPolicyCard(named)).toContain("Records written to ecc_queue can run commands on MID Server hosts.");
   });
 
   it("reports auth type and batch limits and carries no credential material", () => {

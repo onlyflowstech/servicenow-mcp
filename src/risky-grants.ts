@@ -13,6 +13,8 @@
  * @module risky-grants
  */
 
+import { isWriteNamedOnlyTable, writeNamedOnlyTools } from "./table-policy.js";
+
 export const RISKY_WRITE_TABLES: readonly string[] = Object.freeze([
   "sys_user_has_role",
   "sys_user_grmember",
@@ -88,6 +90,9 @@ function withoutShardSuffix(table: string): string | undefined {
 
 function isRiskyTable(table: string): boolean {
   if (RISKY_SET.has(table)) return true;
+  // The scheduled-job tables, sys_trigger and the queue run code or commands:
+  // every table no tool keeps under a "*" write grant.
+  if (writeNamedOnlyTools(table)?.length === 0) return true;
   const base = withoutShardSuffix(table);
   return base !== undefined && RISKY_SHARD_BASES.has(base);
 }
@@ -100,10 +105,16 @@ export function isMidServerQueue(table: string): boolean {
 /** The note shown wherever a risky write grant reaches the MID Server queue. */
 export const MID_SERVER_QUEUE_NOTE = "Records written to ecc_queue can run commands on MID Server hosts.";
 
-/** The risky tables among `writeTables`; `"*"` covers all of them. */
+/**
+ * The risky tables among `writeTables`. `"*"` covers the risky tables that
+ * need not be named (not the ones a `"*"` write grant leaves out), and the
+ * tables the grant names are listed besides.
+ */
 export function riskyWriteTables(writeTables: readonly string[]): readonly string[] {
-  if (writeTables.includes("*")) return RISKY_WRITE_TABLES;
-  return Object.freeze(writeTables.filter(isRiskyTable).sort());
+  const named = writeTables.filter((table) => table !== "*" && isRiskyTable(table)).sort();
+  if (!writeTables.includes("*")) return Object.freeze(named);
+  const covered = RISKY_WRITE_TABLES.filter((table) => !isWriteNamedOnlyTable(table));
+  return Object.freeze([...covered, ...named.filter((table) => !covered.includes(table))]);
 }
 
 /**
@@ -121,7 +132,7 @@ export function riskyGrantWarning(
   const wildcard = granted.includes("*");
   return (
     `WARNING: this grant gives write access on privilege-sensitive tables: ${risky.join(", ")}` +
-    `${wildcard ? ' (through the "*" write wildcard, which covers every table)' : ""}.\n` +
+    `${wildcard ? ' (through the "*" write wildcard, which covers every table that need not be named)' : ""}.\n` +
     "  Writes to these tables change who holds roles, who is in a group, who\n" +
     "  approves, and what code or settings the instance runs. An agent using this\n" +
     "  profile could grant itself access, approve its own changes, or run code.\n" +
