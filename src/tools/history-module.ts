@@ -42,7 +42,7 @@
  *     way unless the call reads the journal source;
  * (b) a row whose field the profile may not read on the class (field policy,
  *     a sensitive name, a type the call hides, or a column that field policy
- *     keeps closed, such as a record payload or a process command line) is
+ *     keeps closed, such as a record payload, a process command line or a credential text column) is
  *     dropped (`omitted.unreadable`), unnamed;
  * (c) a value whose field is hidden by type, sits on a credential table or
  *     has an unknown type is withheld (`value_hidden`). This uses the shared
@@ -230,7 +230,7 @@ function canRead(table: string, fields: readonly string[]): boolean {
 
 /**
  * True for a column that field policy keeps closed on `table` (a record
- * payload or a process command line; see `explicitReadColumns`). History
+ * payload, a process command line or a credential text column; see `explicitReadColumns`). History
  * never shows such a column, even where a profile opened it for reading: its
  * audit rows are dropped and it cannot be named in `fields`. A table that
  * extends one with such columns has them too, wherever its chain is known.

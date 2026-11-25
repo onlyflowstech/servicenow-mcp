@@ -122,7 +122,8 @@ const NAMED_ONLY_SET: ReadonlySet<string> = new Set(NAMED_ONLY_TABLES);
  *   listed: sn_atf_author checks nothing stored in them.
  * - The tables whose rows run on a schedule or are queued for MID Servers:
  *   `sysauto` (Scheduled Job, whose classes all carry a script condition) and
- *   the classes that extend it, `sys_trigger`, and `ecc_queue`.
+ *   the classes that extend it, `sys_trigger`, `ecc_queue`, and
+ *   `sys_cluster_message` (the node message table).
  * - `sys_attachment`: a record there names the table and record it belongs to,
  *   so only the attachment upload, which writes it for a table the profile
  *   already grants, keeps it under "*".
@@ -137,6 +138,7 @@ export const WRITE_NAMED_ONLY_TABLES: Readonly<Record<string, readonly string[]>
   sys_element_mapping: Object.freeze(["sn_atf_author"]),
   sys_attachment: Object.freeze(["sn_attach"]),
   sys_trigger: Object.freeze([]),
+  sys_cluster_message: Object.freeze([]),
   ecc_queue: Object.freeze([]),
   sysauto: Object.freeze([]),
   sysauto_script: Object.freeze([]),

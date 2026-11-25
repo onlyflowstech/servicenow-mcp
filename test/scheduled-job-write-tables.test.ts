@@ -7,6 +7,9 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 
+import { runWithFieldPolicyConfiguration, type FieldPolicyConfigurationInput } from "../src/field-policy.js";
+import { prepareSteps } from "../src/tools/atf-step-catalog.js";
+
 import { BUILT_IN_TABLE_CLASSES } from "../src/field-policy.js";
 import { createAtfExecutionPolicy } from "../src/atf-policy.js";
 import { createEncodedQueryAccessPolicy } from "../src/encoded-query-policy.js";
@@ -57,6 +60,7 @@ const NO_TOOL_TABLES = [
   ...SCHEDULED_JOB_TABLES,
   "sysauto_x_acme_job",
   "sys_trigger",
+  "sys_cluster_message",
   "ecc_queue",
   "ecc_queue0000",
   "ecc_queue0003",
@@ -107,7 +111,7 @@ function refusedAtThePlan(harness: PolicyHarness, result: Awaited<ReturnType<Pol
 
 describe("what the map and its rules cover", () => {
   it("lists every scheduled-job table, sys_trigger and ecc_queue with no tool, and sys_attachment for sn_attach", () => {
-    for (const table of [...SCHEDULED_JOB_TABLES, "sys_trigger", "ecc_queue"]) {
+    for (const table of [...SCHEDULED_JOB_TABLES, "sys_trigger", "sys_cluster_message", "ecc_queue"]) {
       expect(WRITE_NAMED_ONLY_TABLES[table], table).toEqual([]);
     }
     expect(WRITE_NAMED_ONLY_TABLES.sys_attachment).toEqual(["sn_attach"]);
@@ -417,9 +421,92 @@ describe("the policy card", () => {
     );
     expect(text).toContain('A "*" write grant does not cover sys_attachment except for sn_attach; name it to write it.');
     const ruleLine = text.split("\n").find((line) => line.includes("does not cover sys_trigger")) ?? "";
-    for (const table of [...SCHEDULED_JOB_TABLES, "sys_trigger", "ecc_queue"]) expect(ruleLine, table).toContain(table);
+    for (const table of [...SCHEDULED_JOB_TABLES, "sys_trigger", "sys_cluster_message", "ecc_queue"]) expect(ruleLine, table).toContain(table);
     expect(ruleLine).toContain("name them to write them.");
     expect(text).toContain("sysauto_<name>");
     expect(text).toContain("numbered ecc_queue shards");
+    expect(text).toContain("when the call's field-type lookup succeeds");
+  });
+});
+
+describe("the owner of an attachment is not changed by a generic write", () => {
+  const NAMED = { readTables: ["*"], writeTables: ["*", "sys_attachment"], targets: [] };
+  const OPEN_OWNER: FieldPolicyConfigurationInput = {
+    fieldPolicy: { sys_attachment: { writable: ["table_name", "table_sys_id", "file_name"] } },
+  };
+  const FIELDS = ["table_name", "table_sys_id"] as const;
+  const OWNER_WRITES = {
+    sn_update: (field: string) => ({ table: "sys_attachment", sys_id: SYS_ID, fields: { [field]: "incident" } }),
+    sn_create: (field: string) => ({ table: "sys_attachment", fields: { [field]: "incident" } }),
+    sn_batch: (field: string) => ({
+      table: "sys_attachment",
+      action: "update",
+      confirm: true,
+      fields: { [field]: "incident" },
+      structured_query: { filter: FILTER },
+    }),
+  } as const;
+
+  for (const withOpenPolicy of [false, true]) {
+    for (const tool of Object.keys(OWNER_WRITES) as (keyof typeof OWNER_WRITES)[]) {
+      it.each(FIELDS)(
+        `${tool} on ${"%s"} is refused under a named grant${withOpenPolicy ? ", even when field policy lists it" : ""}`,
+        async (field) => {
+          const harness = await connect({ tableAccess: NAMED, ...(withOpenPolicy ? { fieldPolicy: OPEN_OWNER } : {}) });
+          const result = await harness.call(tool, OWNER_WRITES[tool](field));
+          expect(result.isError, textOf(result)).toBe(true);
+          expect(textOf(result)).toContain("denied by name");
+          expect(harness.requests).toEqual([]);
+          expect(harness.records.at(-1)).toMatchObject({ tool, outcome: "policy_rejected", reason: "field_access_denied" });
+        }
+      );
+    }
+  }
+
+  it("still writes another field of sys_attachment when it is named", async () => {
+    const harness = await connect({ tableAccess: NAMED, fieldPolicy: OPEN_OWNER });
+    const result = await harness.call("sn_update", {
+      table: "sys_attachment",
+      sys_id: SYS_ID,
+      fields: { file_name: "renamed.txt" },
+    });
+    expect(harness.records.at(-1)?.outcome, textOf(result)).not.toBe("policy_rejected");
+    expect(harness.requests.some((request) => request.operation === "patch")).toBe(true);
+  });
+
+  it.each(FIELDS)("an ATF set_field_values step on %s is refused", (field) => {
+    const plan = () =>
+      prepareSteps(
+        {
+          test_sys_id: "b".repeat(32),
+          steps: [{ type: "set_field_values", inputs: { table: "sys_attachment", field_values: `${field}=incident` } }],
+        },
+        false
+      );
+    expect(() => runWithFieldPolicyConfiguration(OPEN_OWNER, plan)).toThrow();
+    expect(() => runWithFieldPolicyConfiguration(undefined, plan)).toThrow();
+    const other = () =>
+      prepareSteps(
+        {
+          test_sys_id: "b".repeat(32),
+          steps: [{ type: "set_field_values", inputs: { table: "sys_attachment", field_values: "file_name=x" } }],
+        },
+        false
+      );
+    expect(() => runWithFieldPolicyConfiguration(OPEN_OWNER, other)).not.toThrow();
+  });
+
+  it("leaves an sn_attach upload unchanged", async () => {
+    const harness = await connect({ tableAccess: WILD_WRITE });
+    const result = await harness.call("sn_attach", {
+      action: "upload",
+      table: "incident",
+      sys_id: SYS_ID,
+      file_name: "a.txt",
+      content_type: "text/plain",
+      content_base64: "eA==",
+    });
+    expect(harness.records.at(-1)?.outcome, textOf(result)).not.toBe("policy_rejected");
+    expect(harness.requests.some((request) => request.operation === "postBinary")).toBe(true);
   });
 });

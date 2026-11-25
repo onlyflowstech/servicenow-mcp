@@ -1074,8 +1074,8 @@ async function askTableSelection(
         "  name them to allow them.\n" +
         (operation === "WRITES"
           ? "  A \"*\" write grant also leaves out the scheduled-job tables (sysauto and\n" +
-            "  the tables that extend it), sys_trigger and ecc_queue, and covers\n" +
-            "  sys_attachment only for sn_attach; name them to write them.\n"
+            "  the tables that extend it), sys_trigger, sys_cluster_message and ecc_queue,\n" +
+            "  and covers sys_attachment only for sn_attach; name them to write them.\n"
           : "")
     );
     return Object.freeze(["*"]);

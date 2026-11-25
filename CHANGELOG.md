@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `sn_attach` downloads first read the owning table's parent tables from `sys_db_object` (one cached read). Where the integration user can't read them, the download is refused unless the profile sets `"fieldTypes": { "dictionary": "not_required" }`.
 - Fields on credential tables that can hold credentials, such as REST message header and parameter values, are read or written only where a profile's field policy names them for that table.
-- Scheduled-job tables (`sysauto` and the tables that extend it), `sys_trigger` and `ecc_queue` must now be named in a write grant, and `sys_attachment` too for tools other than `sn_attach`; a `"*"` write grant no longer covers them. Reads are unchanged.
+- Scheduled-job tables (`sysauto` and the tables that extend it), `sys_trigger`, `sys_cluster_message` (the node message table) and `ecc_queue` must now be named in a write grant, and `sys_attachment` too for tools other than `sn_attach`; a `"*"` write grant no longer covers them. A table-access target that lists one of them as a related table must name it too. Reads are unchanged.
+- `sn_create`, `sn_update` and `sn_batch` never change the record an attachment belongs to (`table_name` and `table_sys_id` on `sys_attachment`).
 
 ### Fixed
 
@@ -25,9 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Read and write tools refuse more platform tables and fields that can hold credentials, and so do attachment downloads.
-- Read and write tools refuse more fields on credential tables that can hold credentials.
-- A "*" write grant no longer covers tables that run scheduled jobs or queue commands for MID Servers.
+- Read and write tools refuse more platform tables and fields that can hold credentials, including more fields on credential tables, and so do attachment downloads.
+- A `"*"` write grant no longer covers tables that run scheduled jobs or queue commands for MID Servers.
 
 ## [2.4.0] — 2026-11-25
 

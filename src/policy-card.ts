@@ -185,7 +185,7 @@ function writeNamedOnlyLines(): string[] {
   );
   lines.push(
     "  The same holds for any table named sysauto_<name>, for numbered ecc_queue shards",
-    "  (ecc_queue0000, ...), and for a table that extends one of these when its parent tables are known."
+    "  (ecc_queue0000, ...), and for a table that extends one of these when the call's field-type lookup succeeds."
   );
   return lines;
 }

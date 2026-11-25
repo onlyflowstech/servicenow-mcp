@@ -112,11 +112,16 @@ describe("the credential text column list", () => {
     }
   });
 
-  it("is described in the README and the production security guide", () => {
+  it("is described as a class in the README and the production security guide, without the column list", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     const guide = readFileSync(new URL("../docs/PRODUCTION-SECURITY.md", import.meta.url), "utf8");
-    for (const table of TABLES) expect(readme, table).toContain(table);
-    expect(guide).toContain("sys_rest_message_headers");
+    for (const text of [readme, guide]) {
+      expect(text).toContain("Some free-text columns on credential and REST");
+      expect(text.replace(/\s+/gu, " ")).toContain("names the column and the `fieldPolicy` key that opens it");
+      for (const hidden of ["kafka", "jaas", "keystore", "truststore", "additional_properties"]) {
+        expect(text.toLowerCase().replaceAll("encoded_keystore", ""), hidden).not.toContain(hidden);
+      }
+    }
   });
 });
 

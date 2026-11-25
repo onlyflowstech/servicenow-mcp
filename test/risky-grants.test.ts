@@ -85,6 +85,7 @@ describe("scheduled-job tables and the write wildcard", () => {
     "ml_training_request_schedule",
     "sys_cs_timer_event",
     "sys_trigger",
+    "sys_cluster_message",
   ];
 
   it.each(NAMED)("flags %s when named", (table) => {
@@ -94,7 +95,7 @@ describe("scheduled-job tables and the write wildcard", () => {
 
   it("lists, under \"*\", only the risky tables that need not be named", () => {
     const listed = riskyWriteTables(["*"]);
-    for (const table of ["sysauto_script", "sys_trigger", "ecc_queue"]) expect(listed).not.toContain(table);
+    for (const table of ["sysauto_script", "sys_trigger", "sys_cluster_message", "ecc_queue"]) expect(listed).not.toContain(table);
     expect(listed).toContain("sys_script");
     expect(listed).toContain("sys_user_has_role");
     expect(listed.length).toBe(RISKY_WRITE_TABLES.length - 3);

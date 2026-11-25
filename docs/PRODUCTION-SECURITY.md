@@ -499,9 +499,10 @@ type, and `value` is never a filter, order or group field there.
   `SN_FIELD_TYPES_DICTIONARY=not_required` for the environment profile) lets
   those calls run with name-only hiding instead. The server warns at startup
   and each time it falls back, and the policy card flags the profile. Approve it only
-  where the granted tables hold no password-type field. Attachment downloads
-  still read the owning table's parent tables, and check the owning table by
-  name only where those can't be read.
+  where the granted tables hold no password-type field. Tables that extend a
+  scheduled-job table, or a table with closed columns, are then checked by name
+  only. Attachment downloads still read the owning table's parent tables, and
+  check the owning table by name only where those can't be read.
 - A value whose secrecy is set per record, rather than by the field's
   dictionary type, is not recognised by type. Where a granted table holds such
   values, narrow the field with field policy.
@@ -668,18 +669,15 @@ Name them only for the profiles and tables that need them.
 ## Credential text columns
 
 Some free-text columns on credential and REST message tables can hold
-credentials: `sasl_jaas_config`, `additional_properties`, `keystore` and
-`truststore` on `kafka_ssl_credentials`; `value` on `sys_rest_message_headers`,
-`sys_rest_message_fn_headers`, `sys_rest_message_fn_param_defs` and
-`sys_rest_message_fn_parameters`; `content` on `sys_rest_message_fn`; and
-`content`, `response` and `parameters` on `sys_rest_message_fn_test`. They
-follow the rules of the process command-line columns above: a `"*"` field
+credentials (REST message header and parameter values and request bodies, for
+example). They follow the rules of the process command-line columns above: a `"*"` field
 entry, `"*"` on the table's own entry, a table grant and the open default of a
 profile with no field policy never cover them, for reads or writes. A profile
 reads or writes one only where its own entry for that exact table lists it in
 `readable` or `writable`. A table that extends a listed table has the same
 columns where the call knows its chain, and is opened only by its own entry.
-Name them only for the profiles and tables that need them.
+A refusal names the column and the `fieldPolicy` key that opens it. Name them
+only for the profiles and tables that need them.
 
 ## Tables a `"*"` grant does not cover
 
@@ -703,10 +701,10 @@ profile names it, bound to the tools that need it.
   need the table named for write. Reads are unchanged.
 - A `"*"` write grant does not cover the scheduled-job tables (`sysauto`, the
   tables that extend it, and any table named `sysauto_<name>`), `sys_trigger`,
-  or `ecc_queue` and its numbered shards (`ecc_queue0000` and so on). No tool
+  `sys_cluster_message` (the node message table), or `ecc_queue` and its numbered shards (`ecc_queue0000` and so on). No tool
   writes them under `"*"`; a profile that writes them names them in
-  `tableAccess`. Other `ecc_queue_*` tables are covered as before. Where a call
-  reads the table hierarchy, a table that extends a scheduled-job table is
+  `tableAccess`. Other `ecc_queue_*` tables are covered as before. Where the call's
+  field-type lookup succeeds, a table that extends a scheduled-job table is
   treated the same way. `sys_attachment` is written under `"*"` by `sn_attach`
   uploads only; the other write tools need it named. Reads are unchanged.
 - A `"*"` field-policy entry narrows these six once the profile names them, as it

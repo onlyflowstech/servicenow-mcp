@@ -1696,8 +1696,8 @@ describe("setup wizard", () => {
     const [reads, writes] = stars;
     expect(reads).not.toContain("scheduled-job");
     expect(writes).toContain("scheduled-job tables (sysauto and");
-    expect(writes).toContain("sys_trigger and ecc_queue");
-    expect(writes).toContain("sys_attachment only for sn_attach; name them to write them.");
+    expect(writes).toContain("sys_trigger, sys_cluster_message and ecc_queue");
+    expect(writes).toContain("and covers sys_attachment only for sn_attach; name them to write them.");
   });
 
   it("says before the first question that no client CLI is installed", async () => {

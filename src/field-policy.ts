@@ -1588,6 +1588,9 @@ export function resolveReadableFields(
 }
 
 
+/** An attachment's owner is set by the upload alone; no write moves it to another record. */
+const ATTACHMENT_OWNER_FIELDS: ReadonlySet<string> = new Set(["table_name", "table_sys_id"]);
+
 /** Validate and clone one Table API write map using the separate write set. */
 export function validateWritableFields(
   tableCandidate: unknown,
@@ -1620,6 +1623,9 @@ export function validateWritableFields(
       throw new FieldPolicyError("invalid_write_payload");
     }
     if (isSensitiveFieldName(field) || typeHiddenFields(policy.table).has(field)) {
+      throw new FieldPolicyError("sensitive_field", { table: policy.table });
+    }
+    if (policy.table === "sys_attachment" && ATTACHMENT_OWNER_FIELDS.has(field)) {
       throw new FieldPolicyError("sensitive_field", { table: policy.table });
     }
     // policy.writable holds only explicitly listed names; it is empty when
