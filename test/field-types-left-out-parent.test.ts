@@ -29,6 +29,7 @@ import {
   tableChainFromRow,
   type FieldTypesTableProblem,
 } from "../src/hidden-values.js";
+import { createCachedServiceNowOperations } from "../src/metadata-cache.js";
 import { fakeTableSysId, fieldTypeAnswer, sysDbObjectRow, type FieldTypeFixture } from "./fixtures/field-types.js";
 
 type Row = Record<string, unknown>;
@@ -137,6 +138,13 @@ function dispatcherOps(shape: Shape): ServiceNowOperations {
   return {
     getWithMeta: async (path: string, params?: Record<string, string>) => answer(path, params),
     get: async (path: string, params?: Record<string, string>) => answer(path, params).data,
+    post: async () => null,
+    patch: async () => null,
+    delete: async () => ({ status: 204 }),
+    postBinary: async () => null,
+    getRaw: async () => {
+      throw new Error("unused");
+    },
   } as unknown as ServiceNowOperations;
 }
 
@@ -196,6 +204,30 @@ describe("every shape of a parent the instance did not show, through the three r
         expect(hiddenTypedFields(loaded.types, "u_child")).toBeUndefined();
         expect(classifyField(loaded.types, "u_child", "u_secret")).toBe("unknown_type");
       });
+    });
+  }
+});
+
+describe("the memo is as it was for every shape: the gap is kept with its cause, and no read is repeated", () => {
+  for (const shape of SHAPES) {
+    it(`${shape.label}: the second call reads nothing and says the same`, async () => {
+      const inner = dispatcherOps(shape);
+      let chainReads = 0;
+      const counting = {
+        ...inner,
+        getWithMeta: async (path: string, params?: Record<string, string>) => {
+          if (path.endsWith("/sys_db_object")) chainReads += 1;
+          return (inner as unknown as { getWithMeta: (p: string, q?: Record<string, string>) => Promise<unknown> }).getWithMeta(path, params);
+        },
+      } as unknown as ServiceNowOperations;
+      const cached = createCachedServiceNowOperations(counting as never, `left-out-${Math.random()}`, { ttlMs: 60_000, smallReadBytes: 0 });
+      const first = await loadFieldTypes(cached, ["u_child"]);
+      const second = await loadFieldTypes(cached, ["u_child"]);
+      expect(chainReads).toBe(1);
+      for (const types of [first, second]) {
+        expect(types.tables.has("u_child")).toBe(false);
+        expect(types.problems?.get("u_child")).toMatchObject({ kind: "chain", gap: shape.gap });
+      }
     });
   }
 });
