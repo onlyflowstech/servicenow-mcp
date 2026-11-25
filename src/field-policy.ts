@@ -1872,12 +1872,12 @@ export function fieldSelectionToSysparmFields(
 }
 
 /**
- * Identifier columns of a login session: the bare name, `session_id` and its
- * prefixed or unseparated forms, `session_key` and `jsessionid`. It does not
+ * Identifier columns of a login session: a name that ends in `session` or
+ * `jsessionid`, or in `session_id`, `sessionid` or `session_key`, whole or
+ * after an underscore (so a view's prefixed column matches too). It does not
  * match other session columns such as `session_type` or `session_timeout`.
  */
-const SESSION_IDENTIFIER_NAME =
-  /^(?:session|jsessionid)$|(?:^|_)session_?id$|(?:^|_)session_key$/u;
+const SESSION_IDENTIFIER_NAME = /(?:^|_)(?:session|jsessionid)$|(?:^|_)session_?(?:id|key)$/u;
 
 /** Sensitive names are denied even if accidentally added to a table policy. */
 export function isSensitiveFieldName(candidate: unknown): boolean {
@@ -1892,7 +1892,6 @@ export function isSensitiveFieldName(candidate: unknown): boolean {
     SESSION_IDENTIFIER_NAME.test(normalized)
   );
 }
-
 
 const EMPTY_FIELDS: ReadonlySet<string> = Object.freeze(new Set<string>()) as ReadonlySet<string>;
 

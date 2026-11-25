@@ -281,8 +281,8 @@ describe("a refused session-identifier field, with the real field-type lookup", 
 });
 
 describe("the identifier rule on the names the platform uses", () => {
-  const MATCH = ["session", "session_id", "glide_session_id", "j_session_id", "sessionid", "jsessionid", "bound_session_key", "Session_ID", "SESSION"];
-  const NO_MATCH = ["session_type", "session_wait_time", "session_timeout", "session_user", "kiosk_session", "str_session_context", "session_parameters"];
+  const MATCH = ["session", "session_id", "glide_session_id", "j_session_id", "sessionid", "jsessionid", "bound_session_key", "Session_ID", "SESSION", "kiosk_session", "my_session", "tx_session"];
+  const NO_MATCH = ["session_type", "session_wait_time", "session_timeout", "session_user", "str_session_context", "session_parameters", "session_properties"];
 
   it.each(MATCH)("refuses %s as a read, a filter and a write on an ordinary table", async (field) => {
     const harness = await connect();

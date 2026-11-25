@@ -27,7 +27,13 @@ const SESSION_NAMES = [
   "j_session_id",
   "jsessionid",
   "session_key",
+  "sessionkey",
   "bound_session_key",
+  "kiosk_session",
+  "my_session",
+  "tx_session",
+  "tx_jsessionid",
+  "tx_session_id",
   "SESSION_ID",
   " session_id ",
 ];
@@ -39,12 +45,10 @@ const OTHER_SESSION_NAMES = [
   "session_timeout",
   "session_context",
   "str_session_context",
-  "kiosk_session",
+  "session_properties",
   "sessions",
   "session_count",
   "session_idle",
-  "my_session",
-  "sessionkey",
   "session_ids",
   "session_key_count",
   "user_session_type",
@@ -428,6 +432,59 @@ describe("every path", () => {
         harness,
         "create"
       );
+    });
+  });
+
+  describe("a database view that joins a table under a column prefix", () => {
+    const lookup = {
+      dictionary: [{ name: "sys_user", element: "user_password", internal_type: "password" }],
+      parents: {},
+      absent: ["u_tx_view"],
+      views: { u_tx_view: [{ table: "syslog_transaction", prefix: "tx" }] },
+    };
+    const viewRow = { sys_id: SYS_ID, tx_url: "/incident.do", tx_session: CANARY, tx_jsessionid: CANARY, tx_session_id: CANARY };
+    const viewColumns = ["sys_id", "tx_url", "tx_session", "tx_jsessionid", "tx_session_id"].map((element) => ({
+      element,
+      internal_type: "string",
+    }));
+    const connectView = () =>
+      connect({
+        tableAccess: { readTables: ["*"], targets: [] },
+        fieldTypeLoader: "real",
+        lookup,
+        rows: [viewRow],
+        respond: (request) =>
+          request.path === "/api/now/table/sys_dictionary" && request.params?.sysparm_query?.startsWith("nameIN") === true
+            ? { result: viewColumns }
+            : undefined,
+      });
+
+    it.each(["tx_session", "tx_jsessionid", "tx_session_id"])("refuses %s by name, as a field and as a filter", async (field) => {
+      const harness = await connectView();
+      const named = await harness.call("sn_query", { table: "u_tx_view", fields: field });
+      expect(named.isError, field).toBe(true);
+      const filtered = await harness.call("sn_query", {
+        table: "u_tx_view",
+        structured_query: { filter: { type: "equality", field, operator: "eq", value: "x" } },
+      });
+      expect(filtered.isError, field).toBe(true);
+      expect(fullTextOf(named) + fullTextOf(filtered)).not.toContain(CANARY);
+      // Only metadata lookups were made.
+      for (const request of harness.requests) {
+        expect(request.path, field).toMatch(/\/(sys_dictionary|sys_db_object|sys_db_view_table)$/u);
+      }
+    });
+
+    it("drops the prefixed columns from fields all and keeps the others", async () => {
+      const harness = await connectView();
+      const result = await harness.call("sn_query", { table: "u_tx_view", fields: "all" });
+      expect(result.isError, textOf(result)).toBeUndefined();
+      expect(fullTextOf(result)).not.toContain(CANARY);
+      expect(fullTextOf(result)).toContain("/incident.do");
+      const read = harness.requests.find((request) => request.path.endsWith("/u_tx_view"));
+      const sent = (read?.params?.sysparm_fields ?? "").split(",");
+      expect(sent).toContain("tx_url");
+      for (const field of ["tx_session", "tx_jsessionid", "tx_session_id"]) expect(sent, field).not.toContain(field);
     });
   });
 
