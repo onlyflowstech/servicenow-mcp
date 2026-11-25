@@ -59,3 +59,24 @@ export function isCredentialTable(table: unknown): boolean {
 export function isCredentialTableHierarchy(hierarchy: readonly string[]): boolean {
   return hierarchy.some(isCredentialTable);
 }
+
+/** Prefix the platform puts on the table name of an image or media field's attachments. */
+const MEDIA_FIELD_PREFIX = "zz_yy";
+
+/**
+ * The table an attachment's owning-table name stands for: `zz_yy<table>` is
+ * the attachment of one of `<table>`'s image or media fields. Any other name
+ * is returned as it is, trimmed and lower-cased.
+ */
+export function attachmentOwnerBase(table: string): string {
+  const normalized = table.trim().toLowerCase();
+  return normalized.length > MEDIA_FIELD_PREFIX.length && normalized.startsWith(MEDIA_FIELD_PREFIX)
+    ? normalized.slice(MEDIA_FIELD_PREFIX.length)
+    : normalized;
+}
+
+/** True when an attachment owned by `table` is on a credential table, by name. */
+export function isCredentialAttachmentOwner(table: unknown): boolean {
+  if (typeof table !== "string") return false;
+  return isCredentialTable(table) || isCredentialTable(attachmentOwnerBase(table));
+}

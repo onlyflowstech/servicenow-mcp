@@ -17,6 +17,7 @@ import {
   type TableAccessPolicy,
   type TableAccessRequest,
 } from "./table-policy.js";
+import { isCredentialAttachmentOwner } from "./credential-tables.js";
 import {
   FieldPolicyError,
   isFieldPolicyError,
@@ -282,6 +283,16 @@ function attachmentResolution(
     case "download":
       {
         const target = requiredTable(args.table);
+        // The same refusal whatever the grant, before any request. The handler
+        // adds the check by extension chain.
+        if (isCredentialAttachmentOwner(target)) {
+          throw new TablePolicyError({
+            reason: "unsupported_download",
+            operation: "read",
+            table: target,
+            tool: "sn_attach",
+          });
+        }
         return resolution(
           withFieldPolicyArgumentValues(args, { table: target }),
           [read("sys_attachment"), read(target)]

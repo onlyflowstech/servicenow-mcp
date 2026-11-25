@@ -158,6 +158,10 @@ const ISSUED_TABLE_POLICIES = new WeakSet<object>();
  *   tools its target permits.
  * - `unsupported_table`: the tool does not work on that table at all, so no
  *   grant would help.
+ * - `unsupported_download`: the tool works on the table but does not download
+ *   attachments owned by it, so no grant would help.
+ * - `owner_unconfirmed`: the table's extension chain could not be confirmed, so
+ *   an attachment download was refused.
  * - `none_granted`: a search that reads a fixed set of tables may read none
  *   of them under this profile.
  */
@@ -166,6 +170,8 @@ export type TablePolicyDenialReason =
   | "named_only"
   | "tool_not_bound"
   | "unsupported_table"
+  | "unsupported_download"
+  | "owner_unconfirmed"
   | "none_granted";
 
 /**
@@ -210,6 +216,8 @@ function safeDenialDetail(candidate: TablePolicyDenialDetail): TablePolicyDenial
       reason !== "named_only" &&
       reason !== "tool_not_bound" &&
       reason !== "unsupported_table" &&
+      reason !== "unsupported_download" &&
+      reason !== "owner_unconfirmed" &&
       reason !== "none_granted"
     ) {
       return undefined;
@@ -283,6 +291,18 @@ export function tablePolicyDenialMessage(error: TablePolicyError): string {
       return table === undefined || tool === undefined
         ? `${DENIED_PREFIX}.`
         : `${DENIED_PREFIX}: ${tool} does not support table "${table}", so no grant allows it.`;
+    case "unsupported_download":
+      return table === undefined || tool === undefined
+        ? `${DENIED_PREFIX}.`
+        : `${DENIED_PREFIX}: ${tool} does not download attachments owned by table "${table}", ` +
+            `so no grant allows it.`;
+    case "owner_unconfirmed":
+      return tool === undefined
+        ? `${DENIED_PREFIX}.`
+        : `${DENIED_PREFIX}: ${tool} could not confirm which tables ` +
+            `${table === undefined ? "the owning table" : `"${table}"`} extends, so the download was ` +
+            `refused. Try again later, or set "fieldTypes": { "dictionary": "not_required" } on this ` +
+            `profile to check the table name only.`;
     case "none_granted":
       return tool === undefined
         ? `${DENIED_PREFIX}.`

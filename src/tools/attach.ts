@@ -9,7 +9,9 @@ import {
   serviceNowSysIdPathSegment,
   serviceNowSysIdSchema,
 } from "../servicenow-identifiers.js";
-import { normalizeTableName } from "../table-policy.js";
+import { isCredentialAttachmentOwner, attachmentOwnerBase, isCredentialTableHierarchy } from "../credential-tables.js";
+import { loadTableChain } from "../hidden-values.js";
+import { TablePolicyError, normalizeTableName } from "../table-policy.js";
 import { ok, err, escapeQueryValue } from "../utils.js";
 
 export const MAX_ATTACHMENT_BYTES = MAX_CUMULATIVE_RAW_RESPONSE_BYTES;
@@ -72,7 +74,7 @@ export async function handler(
   args: z.infer<typeof schema>,
   client: ServiceNowOperations,
   _config: ServiceNowToolSettings,
-  _context: ExecutionContext
+  context: ExecutionContext
 ) {
   switch (args.action) {
     case "list": {
@@ -103,6 +105,9 @@ export async function handler(
           "table, sys_id, and attachment_sys_id are required for download"
         );
       }
+      // Before the metadata read: an attachment owned by a credential table,
+      // or by a table that extends one, is not downloaded.
+      await refuseCredentialOwner(client, args.table, context);
       const metadataResponse = await client.get(
         `/api/now/attachment/${serviceNowSysIdPathSegment(args.attachment_sys_id)}`
       );
@@ -182,6 +187,40 @@ export async function handler(
     default:
       return err(`Unknown attachment action: ${args.action}`);
   }
+}
+
+/**
+ * Refuse, with a table-policy denial, when the attachment's owning table
+ * `table` is a credential table or extends one, or when that cannot be
+ * confirmed. The name is checked first and costs no request. The extension
+ * chain of the table (with a `zz_yy` prefix removed) is then read through the
+ * metadata memo, and a chain that is not complete is a refusal. A profile with
+ * `fieldTypes.dictionary` "not_required" gets the name check only. A cancelled
+ * read rethrows.
+ */
+async function refuseCredentialOwner(
+  client: ServiceNowOperations,
+  table: string,
+  context: ExecutionContext
+): Promise<void> {
+  const denial = (reason: "unsupported_download" | "owner_unconfirmed", name?: string): TablePolicyError =>
+    new TablePolicyError({
+      reason,
+      operation: "read",
+      tool: "sn_attach",
+      ...(name === undefined ? {} : { table: name }),
+    });
+  let owner: string;
+  try {
+    owner = normalizeTableName(table);
+  } catch {
+    throw denial("owner_unconfirmed");
+  }
+  if (isCredentialAttachmentOwner(owner)) throw denial("unsupported_download", owner);
+  if (context.effectivePolicy?.fieldTypes?.dictionary === "not_required") return;
+  const chain = await loadTableChain(client, attachmentOwnerBase(owner));
+  if (!chain.confirmed) throw denial("owner_unconfirmed", owner);
+  if (isCredentialTableHierarchy(chain.tables)) throw denial("unsupported_download", owner);
 }
 
 function isSafeLeafFilename(candidate: string): boolean {

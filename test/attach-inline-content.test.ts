@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ServiceNowClient } from "../src/client.js";
 import type { ServiceNowConfig } from "../src/config.js";
 import type { ExecutionContext } from "../src/execution-context.js";
+import { fieldTypeAnswer } from "./fixtures/field-types.js";
 import {
   MAX_ATTACHMENT_BASE64_LENGTH,
   MAX_ATTACHMENT_BYTES,
@@ -12,6 +13,12 @@ import {
 
 const config = {} as ServiceNowConfig;
 const context = {} as ExecutionContext;
+/** Answers the owning table's extension-chain read, as the instance would. */
+const chainRead = vi.fn(async (path: string, params?: Record<string, string>) => {
+  const answered = fieldTypeAnswer(path, params);
+  if (answered === undefined) throw new Error(`unexpected read ${path}`);
+  return answered;
+});
 const RECORD_ID = "11111111111111111111111111111111";
 const ATTACHMENT_ID = "22222222222222222222222222222222";
 
@@ -342,7 +349,7 @@ describe("sn_attach inline base64 download", () => {
       data: bytes,
       contentType: "image/png",
     }));
-    const client = { get, getRaw } as unknown as ServiceNowClient;
+    const client = { get, getRaw, getWithMeta: chainRead } as unknown as ServiceNowClient;
 
     const result = await handler(
       {
@@ -370,7 +377,7 @@ describe("sn_attach inline base64 download", () => {
       data: Buffer.alloc(MAX_ATTACHMENT_BYTES + 1),
       contentType: "application/octet-stream",
     }));
-    const client = { get, getRaw } as unknown as ServiceNowClient;
+    const client = { get, getRaw, getWithMeta: chainRead } as unknown as ServiceNowClient;
 
     const result = await handler(
       {

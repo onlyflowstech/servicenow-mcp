@@ -888,6 +888,49 @@ export async function loadFieldTypes(
   });
 }
 
+/** What {@link loadTableChain} found for one table. */
+export type TableChainLookup =
+  | { readonly confirmed: true; readonly tables: readonly string[] }
+  | { readonly confirmed: false };
+
+/**
+ * `table`'s extension chain (the table first, then its ancestors), without the
+ * dictionary read {@link loadFieldTypes} adds. It shares that loader's memo, so
+ * a chain either one read is served by the other without a request, and a cold
+ * lookup is one `sys_db_object` read. Only a complete chain is `confirmed`: a
+ * table with no row, a view, an incomplete chain, or a failed or refused read
+ * is not. A cancelled read rethrows.
+ */
+export async function loadTableChain(
+  client: ServiceNowOperations,
+  tableCandidate: string,
+  options: LoadFieldTypesOptions = {}
+): Promise<TableChainLookup> {
+  const table = normalizeName(tableCandidate);
+  if (table === undefined) return UNCONFIRMED_CHAIN;
+  const memo = derivedMetadataMemo(client);
+  if (options.forceRecache !== true) {
+    const known = memo?.get(TABLE_MEMO_PREFIX + table);
+    if (isTableShape(known)) {
+      return known.kind === "table" ? Object.freeze({ confirmed: true as const, tables: known.chain }) : UNCONFIRMED_CHAIN;
+    }
+  }
+  const chain = (await sharedChains(uncachedOperations(client), memo, [table], { spent: false })).get(table);
+  if (isKnownChain(chain)) {
+    const shape: TableShape = Object.freeze({ kind: "table", chain });
+    memo?.set(TABLE_MEMO_PREFIX + table, shape, 128 + JSON.stringify(shape).length, FIELD_TYPES_TTL_MS);
+    return Object.freeze({ confirmed: true as const, tables: chain });
+  }
+  const incomplete = incompleteChain(chain);
+  if (incomplete !== undefined) {
+    const shape: TableShape = Object.freeze({ kind: "incomplete", at: incomplete.at, gap: incomplete.gap });
+    memo?.set(TABLE_MEMO_PREFIX + table, shape, 128 + JSON.stringify(shape).length, FIELD_TYPES_UNAVAILABLE_TTL_MS);
+  }
+  return UNCONFIRMED_CHAIN;
+}
+
+const UNCONFIRMED_CHAIN: TableChainLookup = Object.freeze({ confirmed: false });
+
 /** Why `table` did not resolve, from what the lookup read. */
 function problemOf(
   table: string,

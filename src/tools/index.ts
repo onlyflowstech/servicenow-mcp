@@ -818,6 +818,10 @@ function registerStandardTool(
           request.metadata
         );
         if (cancellation) return cancellation;
+        // A table-policy denial raised inside a handler (an attachment
+        // download from a credential table) is reported like one raised by
+        // the plan.
+        if (isTablePolicyError(error)) return policyRejection(error);
         // A journal denial raised inside a handler is a policy rejection, not
         // an internal fault. Without this it reaches the caller as "the
         // operation failed unexpectedly", which tells them nothing about the
