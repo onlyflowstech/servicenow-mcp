@@ -820,8 +820,9 @@ to `depth` (1 to 5, default `SN_REL_DEPTH` or 3).
 - **Paging.** `limit` and `offset` page the list. The walk reads only as much as
   the page needs: it stops once the page and one more CI are known, which is
   what makes `has_more` true, and it asks for no more relationship rows and
-  CIs than that takes. `meta.total` is the number of CIs found, so a lower
-  bound while `has_more` is true. `traversal_truncated` is set only when a limit
+  CIs than that takes. `meta.total`, the number of CIs, is given only when the
+  whole list is known: not while `has_more` is true, and not when a limit
+  stopped the walk. `traversal_truncated` is set only when a limit
   stopped the walk before the page was full or the depth was reached.
 - **Relationship types.** Each relationship row is read with its ends as bare
   sys_ids and its type's name (a dot-walk of `type`); no display value of a CI
@@ -1500,8 +1501,8 @@ doesn't exist, the instance refused the read, it failed and can be retried, or
 a parent table couldn't be read), unless the profile sets
 `"fieldTypes": { "dictionary": "not_required" }` to hide by name only (see
 [Production security](docs/PRODUCTION-SECURITY.md#password-type-fields)). A
-table whose parent tables can't all be read from `sys_db_object` (or that is
-more than 12 levels deep) is treated the same way.
+table whose parent tables can't all be read from `sys_db_object` (or whose
+chain is longer than 12 tables) is treated the same way.
 
 State it on a profile in `~/.servicenow-mcp/config.json`, beside
 `tableAccess`, in one of two forms. A profile that states both fails to load.

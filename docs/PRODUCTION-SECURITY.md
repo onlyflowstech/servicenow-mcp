@@ -492,8 +492,8 @@ type, and `value` is never a filter, order or group field there.
   tried once more after a short pause (the client itself tries a 502, 503, 504
   or network failure three times), and such a failure is not remembered; a refusal is remembered for 30
   seconds, with its cause. A table that doesn't exist is named as such. A table
-  whose parent tables can't all be read from `sys_db_object` (or that is more
-  than 12 levels deep) is treated the same way, and the refusal says which. "Access denied by policy" is
+  whose parent tables can't all be read from `sys_db_object` (or whose chain is
+  longer than 12 tables) is treated the same way, and the refusal says which. "Access denied by policy" is
   kept for a refusal this server's own policy makes.
 - **`"fieldTypes": { "dictionary": "not_required" }`** on a profile (or
   `SN_FIELD_TYPES_DICTIONARY=not_required` for the environment profile) lets
