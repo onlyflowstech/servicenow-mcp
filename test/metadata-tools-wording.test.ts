@@ -1,16 +1,16 @@
 /**
- * Test-worker coverage, through the real dispatcher (in-process MCP server
+ * Coverage, through the real dispatcher (in-process MCP server
  * and client over a scripted double of the ServiceNow client), of what
  * `sn_schema` and `sn_history` say when the account cannot read the metadata:
  *
- * - under `required` (W1): a parent table that could not be read is named
+ * - under `required`: a parent table that could not be read is named
  *   before a refused database-view check, with a remedy that fixes it, and the
  *   refusal order across the causes is not found, the dictionary, a chain gap,
- *   a failed read, in plan order within a kind. The live shape is the
- *   limited account's: the asked table's row is returned with its parent's name empty,
+ *   a failed read, in plan order within a kind. In these cases the asked
+ *   table's row is returned with its parent's name empty,
  *   the metadata tables' rows (and sys_db_object's own) are not returned, and
  *   the view lookup is refused. No value, no record, no data table is read;
- * - under `not_required` (W2): `sn_schema` names the metadata read the
+ * - under `not_required`: `sn_schema` names the metadata read the
  *   instance refused and a remedy that works (`fields_only: true` then
  *   succeeds on the same fixture), and a 5xx, a timeout or a sign-in failure
  *   is handled as it was.
@@ -174,7 +174,7 @@ async function harness(options: Options): Promise<Harness> {
 }
 
 // ---------------------------------------------------------------------------
-// W1: an account that cannot read the metadata rows
+// An account that cannot read the metadata rows
 // ---------------------------------------------------------------------------
 
 /**
@@ -208,7 +208,7 @@ function expectRefusedBeforeData(h: Harness, result: { text: string; isError: bo
   expect(h.audits.at(-1)).toMatchObject({ outcome: "handler_error", reason: "field_types_unavailable" });
 }
 
-describe("W1: the metadata tools under `required`, with a limited account", () => {
+describe("the metadata tools under `required`, with an account that cannot read the metadata rows", () => {
   for (const [tool, args] of CALLS) {
     describe(tool, () => {
       it("names the parent table that could not be read, with a grant that fixes it, not the refused view check", async () => {
@@ -327,7 +327,7 @@ describe("the order of the causes, through the dispatcher", () => {
   }
 });
 
-describe("the opt-out and the grant, named by W1's refusal, work", () => {
+describe("the opt-out and the grant, named by the refusal, work", () => {
   it("`not_required` lets the same call through by name only, on the same fixture", async () => {
     const h = await harness({ fixture: HIDDEN_PARENT, fail: viewsRefused, dictionaryMode: "not_required" });
     const result = await h.call("sn_schema", { table: "sys_report" });
@@ -343,10 +343,10 @@ describe("the opt-out and the grant, named by W1's refusal, work", () => {
 });
 
 // ---------------------------------------------------------------------------
-// W2: sn_schema under `not_required`
+// sn_schema under `not_required`
 // ---------------------------------------------------------------------------
 
-describe("W2: sn_schema under `not_required` names the metadata read the instance refused", () => {
+describe("sn_schema under `not_required` names the metadata read the instance refused", () => {
   const world: FieldTypeFixture = { dictionary: [], parents: {}, absent: [], views: {} };
   const mode = { dictionaryMode: "not_required" } as const;
   const refused = (read: string) => `sn_schema could not read ${read} for "sys_report": the instance refused the read (HTTP 403).`;

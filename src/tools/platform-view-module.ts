@@ -19,12 +19,12 @@
  */
 
 import type { TableAccessRequest } from "../table-policy.js";
-import { createInvalidArgumentError } from "../tool-error.js";
 import {
   PLATFORM_VIEWS,
   PLATFORM_VIEW_ALL_TABLES,
   PLATFORM_VIEW_DESCRIPTION,
   PlatformViewArgumentError,
+  platformViewArgumentToolError,
   canonicalPlatformViewArgs,
   platformViewInputSchema,
   platformViewReadTables,
@@ -95,7 +95,7 @@ export function createPlatformViewToolModule(
       // A selector the view does not take, a value that is empty once escaped,
       // or a state the view does not have: the caller can correct it, and the
       // error says which argument.
-      if (error instanceof PlatformViewArgumentError) throw createInvalidArgumentError(error.message);
+      if (error instanceof PlatformViewArgumentError) throw platformViewArgumentToolError(error.problem);
       throw error;
     }
     return handlers[canonical.view](canonical, services);

@@ -1,5 +1,5 @@
 /**
- * Test-worker coverage: every argument problem of `sn_platform_view` through
+ * Coverage: every argument problem of `sn_platform_view` through
  * the real dispatcher and the production module, each with its own sentence
  * (no "conflicting resource state"), the value the caller sent never echoed,
  * the call refused before any read, a conflict category with correction

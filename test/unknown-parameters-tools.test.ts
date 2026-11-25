@@ -1,6 +1,6 @@
 /**
- * Test-worker coverage of the unknown-parameter message on the five tools the
- * 2.4.1 brief names (sn_query, sn_platform_view, sn_batch, sn_update, sn_atf),
+ * Coverage of the unknown-parameter message on sn_query, sn_platform_view,
+ * sn_batch, sn_update and sn_atf,
  * through an in-process MCP server and client, for a call that would be valid
  * without the extra key: one unknown key, several, more than three, a key
  * that is not an identifier (counted, never echoed), and each raw-query key

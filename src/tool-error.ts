@@ -341,7 +341,9 @@ const INVALID_ARGUMENT_FALLBACK = "An argument is invalid; check it against the 
  * cannot be used: a selector the view does not take, a value outside its
  * form, a pair that must go together. `sentence` is built by the tool from
  * fixed words and the names of the tool's own arguments, never from a value
- * the caller or the instance sent. As a backstop it must be printable ASCII on
+ * the caller or the instance sent: call this only from a typed builder that
+ * composes the sentence from a closed set of problems (for `sn_platform_view`,
+ * `platformViewArgumentToolError`), never with a message taken from an error. As a backstop it must be printable ASCII on
  * one line and at most 300 characters; anything else is replaced by a fixed
  * sentence.
  */

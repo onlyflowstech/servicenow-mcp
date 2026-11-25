@@ -1,5 +1,5 @@
 /**
- * Test-worker coverage of a parent link or name the instance leaves out of a
+ * Coverage of a parent link or name the instance leaves out of a
  * `sys_db_object` row (a field-level rule omits the key) and of a parent whose
  * row the account cannot read (the link is there, every name past it is
  * empty). Each shape is checked through the three readers of the shared
