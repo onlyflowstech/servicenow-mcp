@@ -1791,6 +1791,26 @@ named read is denied with:
 Read denied by policy: field "command" on "cmdb_running_process" holds process command lines, so a readable wildcard never covers it. List it explicitly in fieldPolicy.cmdb_running_process.readable to allow this read.
 ```
 
+**Credential text columns.** Some free-text columns on credential and REST
+message tables can hold credentials. They follow the same rules as the record
+payload columns: no wildcard covers them, not the open default of a profile with
+no field policy, a `"*"` entry, or `"*"` on the table's own entry, and a table
+grant does not open them. They are `sasl_jaas_config`, `additional_properties`,
+`keystore` and `truststore` on `kafka_ssl_credentials`; `value` on
+`sys_rest_message_headers`, `sys_rest_message_fn_headers`,
+`sys_rest_message_fn_param_defs` and `sys_rest_message_fn_parameters`; `content`
+on `sys_rest_message_fn`; and `content`, `response` and `parameters` on
+`sys_rest_message_fn_test`. Each is read only where it is named in that table's
+own `readable`, and written only where it is named in its own `writable`; until
+then it is refused by name and as a filter, order, group-by, aggregate or write
+field, and is left out of `fields=all`, detailed and default reads and write
+echoes. A table that extends a listed table has its columns too, where the call
+knows its chain. A named read is denied with:
+
+```text
+Read denied by policy: field "value" on "sys_rest_message_headers" holds text that can hold credentials, so a readable wildcard never covers it. List it explicitly in fieldPolicy.sys_rest_message_headers.readable to allow this read.
+```
+
 **`readable: []` and `writable: []`.** `readable: []` makes a table
 write-only: writes succeed and return only `sys_id`, reads are denied, and
 `sn_batch` cannot run there. `writable: []` blocks writes. To make a table

@@ -665,6 +665,22 @@ Name them only for the profiles and tables that need them.
   accepted as a field, filter, order or group field by any read tool.
 - `sn_codesearch` and `sn_nl` do not reach these tables.
 
+## Credential text columns
+
+Some free-text columns on credential and REST message tables can hold
+credentials: `sasl_jaas_config`, `additional_properties`, `keystore` and
+`truststore` on `kafka_ssl_credentials`; `value` on `sys_rest_message_headers`,
+`sys_rest_message_fn_headers`, `sys_rest_message_fn_param_defs` and
+`sys_rest_message_fn_parameters`; `content` on `sys_rest_message_fn`; and
+`content`, `response` and `parameters` on `sys_rest_message_fn_test`. They
+follow the rules of the process command-line columns above: a `"*"` field
+entry, `"*"` on the table's own entry, a table grant and the open default of a
+profile with no field policy never cover them, for reads or writes. A profile
+reads or writes one only where its own entry for that exact table lists it in
+`readable` or `writable`. A table that extends a listed table has the same
+columns where the call knows its chain, and is opened only by its own entry.
+Name them only for the profiles and tables that need them.
+
 ## Tables a `"*"` grant does not cover
 
 `sys_audit`, `sys_journal_field`, `sys_history_line`, `sys_audit_delete`,

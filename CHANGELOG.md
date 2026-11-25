@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `sn_attach` downloads first read the owning table's parent tables from `sys_db_object` (one cached read). Where the integration user can't read them, the download is refused unless the profile sets `"fieldTypes": { "dictionary": "not_required" }`.
+- Fields on credential tables that can hold credentials, such as REST message header and parameter values, are read or written only where a profile's field policy names them for that table.
 
 ### Fixed
 
@@ -24,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Read and write tools refuse more platform tables and fields that can hold credentials, and so do attachment downloads.
+- Read and write tools refuse more fields on credential tables that can hold credentials.
 
 ## [2.4.0] — 2026-11-25
 

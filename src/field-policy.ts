@@ -73,7 +73,8 @@ interface TableFieldPolicyDefinition {
   /**
    * The `readable` and `writable` lists of the profile's own entry for this
    * table, as written (internal: set by the merge, never by configuration).
-   * Only they can open a closed column (RECORD_PAYLOAD_COLUMNS, COMMAND_LINE_COLUMNS).
+   * Only they can open a closed column (RECORD_PAYLOAD_COLUMNS,
+   * COMMAND_LINE_COLUMNS, CREDENTIAL_TEXT_COLUMNS).
    */
   readonly ownReadable?: FieldPolicySet;
   readonly ownWritable?: FieldPolicySet;
@@ -293,6 +294,33 @@ const COMMAND_LINE_COLUMNS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
 );
 
 /**
+ * Credential text columns: per table, the free-text columns of credential and
+ * REST message tables that can hold credentials (header and parameter values,
+ * request bodies and responses, connection and key store settings). They
+ * follow the same rules as the record payload columns above: no wildcard
+ * covers them, for reads or writes, and a column is read or written only
+ * where the profile's own entry for that exact table lists it in `readable`
+ * or `writable`. A table that extends one of these tables has the same
+ * columns, wherever its chain is known (see {@link explicitReadColumns}).
+ */
+const CREDENTIAL_TEXT_COLUMNS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  (
+    [
+      ["kafka_ssl_credentials", ["sasl_jaas_config", "additional_properties", "keystore", "truststore"]],
+      ["sys_rest_message_headers", ["value"]],
+      ["sys_rest_message_fn_headers", ["value"]],
+      ["sys_rest_message_fn_param_defs", ["value"]],
+      ["sys_rest_message_fn_parameters", ["value"]],
+      ["sys_rest_message_fn", ["content"]],
+      ["sys_rest_message_fn_test", ["content", "response", "parameters"]],
+    ] as const
+  ).map(([table, columns]) => [
+    table,
+    Object.freeze(new Set<string>(columns)) as ReadonlySet<string>,
+  ])
+);
+
+/**
  * Command-line columns guarded by name on every table, whatever its chain:
  * the names are specific, a custom table can define them outside the
  * application classes, and the chain is not known when a profile sets
@@ -314,6 +342,9 @@ const COMMAND_LINE_FIELD_NAMES: ReadonlySet<string> = new Set([
 ]);
 const PAYLOAD_FIELD_NAMES: ReadonlySet<string> = new Set(
   [...RECORD_PAYLOAD_COLUMNS.values()].flatMap((columns) => [...columns])
+);
+const CREDENTIAL_TEXT_FIELD_NAMES: ReadonlySet<string> = new Set(
+  [...CREDENTIAL_TEXT_COLUMNS.values()].flatMap((columns) => [...columns])
 );
 
 /**
@@ -362,7 +393,8 @@ function withoutShardSuffix(table: string): string | undefined {
  * name, so arbitrary names never grow any state.
  */
 function tableClosedColumns(table: string): ReadonlySet<string> | undefined {
-  const exact = RECORD_PAYLOAD_COLUMNS.get(table) ?? COMMAND_LINE_COLUMNS.get(table);
+  const exact =
+    RECORD_PAYLOAD_COLUMNS.get(table) ?? COMMAND_LINE_COLUMNS.get(table) ?? CREDENTIAL_TEXT_COLUMNS.get(table);
   if (exact !== undefined) return exact;
   if (
     table.length > CDC_QUEUE_PREFIX.length &&
@@ -482,7 +514,7 @@ export function explicitReadColumns(tableCandidate: unknown): ReadonlySet<string
  */
 export const EXPLICIT_READ_FIELD_NAMES: Readonly<Record<string, readonly string[]>> = Object.freeze(
   Object.fromEntries(
-    [...RECORD_PAYLOAD_COLUMNS, ...COMMAND_LINE_COLUMNS].map(([table, columns]) => [
+    [...RECORD_PAYLOAD_COLUMNS, ...COMMAND_LINE_COLUMNS, ...CREDENTIAL_TEXT_COLUMNS].map(([table, columns]) => [
       table,
       Object.freeze([...columns]),
     ])
@@ -1363,14 +1395,18 @@ export class FieldPolicyError extends Error {
 }
 
 /** What a closed column holds, for its denial message. */
-function closedColumnContent(field: string): string {
+function closedColumnContent(field: string, table?: string): string {
+  // A column listed on this exact table is named by its kind.
+  if (table !== undefined && CREDENTIAL_TEXT_COLUMNS.get(table)?.has(field) === true) {
+    return "text that can hold credentials";
+  }
   // A database view's column is the joined table's column under a prefix
   // (`rp_command`), so a name also matches by its ending.
   const named = (names: ReadonlySet<string>) =>
     names.has(field) || [...names].some((name) => field.endsWith(`_${name}`));
-  return named(COMMAND_LINE_FIELD_NAMES) && !named(PAYLOAD_FIELD_NAMES)
-    ? "process command lines"
-    : "record payloads";
+  if (named(COMMAND_LINE_FIELD_NAMES) && !named(PAYLOAD_FIELD_NAMES)) return "process command lines";
+  if (named(CREDENTIAL_TEXT_FIELD_NAMES) && !named(PAYLOAD_FIELD_NAMES)) return "text that can hold credentials";
+  return "record payloads";
 }
 
 /**
@@ -1420,7 +1456,7 @@ export function fieldPolicyDenialMessage(error: FieldPolicyError): string {
       // each is a fixed name that passed FIELD_NAME.
       if (table && field && !EXPLICIT_WRITE_FIELDS.has(field)) {
         return (
-          `Write denied by policy: field "${field}" on "${table}" holds ${closedColumnContent(field)}, ` +
+          `Write denied by policy: field "${field}" on "${table}" holds ${closedColumnContent(field, table)}, ` +
           "so a writable wildcard never covers it. List it explicitly in " +
           `fieldPolicy.${table}.writable to allow this write.`
         );
@@ -1433,7 +1469,7 @@ export function fieldPolicyDenialMessage(error: FieldPolicyError): string {
     case "explicit_read_required":
       // Only closed column names reach this case.
       return table && field
-        ? `Read denied by policy: field "${field}" on "${table}" holds ${closedColumnContent(field)}, ` +
+        ? `Read denied by policy: field "${field}" on "${table}" holds ${closedColumnContent(field, table)}, ` +
             "so a readable wildcard never covers it. List it explicitly in " +
             `fieldPolicy.${table}.readable to allow this read.`
         : "Read denied by policy: a field a readable wildcard never covers must be listed explicitly in its table's readable set.";
