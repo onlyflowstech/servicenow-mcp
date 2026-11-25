@@ -5,6 +5,18 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Read tools name a parent table that couldn't be read as such when the instance leaves the parent's link, or its name, out of a table's `sys_db_object` row. It had been reported as a row that doesn't name a valid parent, which a grant on `sys_db_object` doesn't clear. Values stay hidden in every case.
+- When some of a call's tables have no readable `sys_db_object` row, the refusal names a parent table that couldn't be read before a failed database-view check, and offers the grant that fixes it. Such a table is reported against `sys_db_object`, not `sys_db_view_table`. This applies to `sn_schema` and `sn_history` under the default `"required"` setting.
+- `sn_schema` says which metadata read the instance refused (`sys_db_object`, `sys_dictionary`, `sys_documentation` or `sys_choice`), with the HTTP status, instead of a general access-denied message. It names the grant to make, and `fields_only: true` where that skips the read: it needs only `sys_dictionary`.
+- A parameter a tool doesn't take now gets an input-validation error that names it (up to three, then a count). A raw `query` still gets the structured-query hint.
+- `sn_platform_view` names the argument that is missing, not allowed for the view (with what the view takes), or malformed, instead of a general conflict message.
+- `sn_relationships` gives `meta.total` only when the whole list is known: it is left out while `has_more` is true and when a limit stopped the walk. It had been a count that depended on where the walk stopped.
+- Docs: a table whose chain is longer than 12 tables is treated the same way as one whose parent tables can't be read.
+
 ## [2.4.0] — 2026-11-25
 
 2.4.0 is the first stable release since 2.3.0. It contains everything published
