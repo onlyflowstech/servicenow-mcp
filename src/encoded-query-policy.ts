@@ -26,15 +26,47 @@ export const ENCODED_QUERY_POLICY_ENV = "SN_ENCODED_QUERY_READ_POLICY";
 export const ENCODED_QUERY_MIGRATION_MESSAGE =
   "Raw encoded query denied by policy. Use structured_query with policy-authorized filters.";
 
+/** The unknown keys that mean a raw encoded query was sent: they get the structured-query hint. */
+const LEGACY_RAW_QUERY_KEYS: ReadonlySet<string> = new Set(["query", "sysparm_query", "encoded_query"]);
+/** A parameter name that may be echoed back. */
+const ECHOABLE_PARAMETER_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
+const MAX_NAMED_UNKNOWN_PARAMETERS = 3;
+
+/**
+ * The message for the unknown top-level keys of a strict tool input object. A
+ * legacy raw query key gets the migration message; any other unknown key is
+ * named, up to three of them, each only when it is a plain identifier. Text of
+ * any other shape is counted, never echoed.
+ */
+function unknownParametersMessage(candidate: unknown): string {
+  const keys = Array.isArray(candidate) ? candidate.filter((key): key is string => typeof key === "string") : [];
+  if (keys.some((key) => LEGACY_RAW_QUERY_KEYS.has(key))) return ENCODED_QUERY_MIGRATION_MESSAGE;
+  const named = keys.filter((key) => ECHOABLE_PARAMETER_NAME.test(key)).slice(0, MAX_NAMED_UNKNOWN_PARAMETERS);
+  const total = Math.max(keys.length, 1);
+  const rest = total - named.length;
+  const list = named.map((key) => `"${key}"`).join(", ");
+  const subject =
+    named.length === 0
+      ? total === 1
+        ? "Unknown parameter"
+        : `${total} unknown parameters`
+      : named.length === 1 && rest === 0
+        ? `Unknown parameter ${list}`
+        : `Unknown parameters ${list}${rest > 0 ? ` and ${rest} more` : ""}`;
+  return `${subject} for this tool; check the ${total === 1 ? "name" : "names"} against its input schema.`;
+}
+
 /**
  * Params for a strict tool input object (`z.strictObject(shape, these)`).
- * An unknown key, such as a legacy raw `query`, is reported with the
- * migration message, as zod 3's `.strict(message)` did; zod 4 takes no
- * message there. Every other issue keeps zod's own message.
+ * An unknown key that is a legacy raw query (`query`, `sysparm_query`,
+ * `encoded_query`) is reported with the migration message, as zod 3's
+ * `.strict(message)` did; zod 4 takes no message there. Any other unknown key
+ * is named ({@link unknownParametersMessage}). Every other issue keeps zod's
+ * own message.
  */
 export const ENCODED_QUERY_STRICT_OBJECT_PARAMS = Object.freeze({
-  error: (issue: { readonly code?: string }): string | undefined =>
-    issue.code === "unrecognized_keys" ? ENCODED_QUERY_MIGRATION_MESSAGE : undefined,
+  error: (issue: { readonly code?: string; readonly keys?: unknown }): string | undefined =>
+    issue.code === "unrecognized_keys" ? unknownParametersMessage(issue.keys) : undefined,
 });
 
 export const SUPPORTED_ENCODED_QUERY_OPERATORS = Object.freeze([
