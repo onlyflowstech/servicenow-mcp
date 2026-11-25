@@ -735,7 +735,10 @@ export async function traverseRelationships(
     meta: {
       depth: maxDepth,
       direction,
-      total: shown.length,
+      // Only when the whole list is known: the walk stops once the page and
+      // one more CI are known, and a limit may stop it earlier, so any other
+      // count would depend on where it stopped.
+      ...(!hasMore && truncatedBy === undefined ? { total: shown.length } : {}),
       offset: args.offset,
       limit: args.limit,
       has_more: hasMore,

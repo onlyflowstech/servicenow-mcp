@@ -321,11 +321,24 @@ describe("breadth-first traversal", () => {
     }
     const first = await run(instance, { sys_id: id("R"), depth: 1, limit: 3 });
     expect(first.data!.relationships).toHaveLength(3);
-    // The walk stops once the page and one more CI are known, so `total` is a lower bound.
-    expect(first.data!.meta).toMatchObject({ total: 4, has_more: true, next_offset: 3, traversal_truncated: false });
+    // The walk stops once the page and one more CI are known, so no total is given.
+    expect(first.data!.meta).toMatchObject({ has_more: true, next_offset: 3, traversal_truncated: false });
+    expect(first.data!.meta).not.toHaveProperty("total");
     const last = await run(instance, { sys_id: id("R"), depth: 1, limit: 3, offset: 6 });
     expect(last.data!.relationships).toHaveLength(1);
     expect(last.data!.meta.has_more).toBe(false);
+    // The last page knows the whole list.
+    expect(last.data!.meta).toMatchObject({ total: 7, has_more: false, traversal_truncated: false });
+    const whole = await run(instance, { sys_id: id("R"), depth: 1, limit: 50 });
+    expect(whole.data!.meta).toMatchObject({ total: 7, has_more: false });
+  });
+
+  it("gives the total of a complete list, including an empty one", async () => {
+    const instance = new FakeInstance();
+    instance.ci("R");
+    const { data } = await run(instance, { sys_id: id("R"), depth: 1 });
+    expect(data!.relationships).toEqual([]);
+    expect(data!.meta).toMatchObject({ total: 0, has_more: false, traversal_truncated: false });
   });
 
   it("stops at a level once the page is full, without calling the truncation", async () => {
@@ -533,6 +546,17 @@ describe("fan-out beyond one page", () => {
     expect(data!.relationships).toHaveLength(12);
     expect(data!.meta.truncated_by).toMatchObject({ cap: "cis", max: 12, depth: 1, unread_cis: 18 });
     expect(data!.warnings.join(" ")).toContain("the-hub");
+  });
+
+  it("gives no total once a limit stopped the walk, even when the list is not paged", async () => {
+    const instance = hub(30);
+    const limits = { ...TRAVERSAL_LIMITS, maxCis: 12 };
+    const { data } = await run(instance, { sys_id: id("hub"), depth: 2, direction: "downstream", limit: 1000 }, limits);
+    expect(data!.meta).toMatchObject({ has_more: false, traversal_truncated: true });
+    expect(data!.meta).not.toHaveProperty("total");
+    const rows = await run(hub(1_100), { sys_id: id("hub"), depth: 2, direction: "downstream", limit: 1000 }, { ...TRAVERSAL_LIMITS, maxRelationshipRows: 300 });
+    expect(rows.data!.meta.traversal_truncated).toBe(true);
+    expect(rows.data!.meta).not.toHaveProperty("total");
   });
 });
 
