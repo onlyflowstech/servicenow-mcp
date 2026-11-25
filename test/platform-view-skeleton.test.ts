@@ -61,17 +61,22 @@ describe("sn_platform_view dispatcher", () => {
       tableAccess: readPolicy(PLATFORM_VIEW_ALL_TABLES),
       modules: [createPlatformViewToolModule(handlers)],
     });
-    for (const args of [
-      { view: "batch", update_set: SYS_ID, state: "complete" },
-      { view: "scan_findings", payload: true },
-      { view: "update_sets", name_contains: "^" },
-      { view: "update_sets", state: "previewed" },
-      { view: "upgrade_skipped", upgrade: "newest" },
-    ]) {
+    for (const [args, message] of [
+      [{ view: "batch", update_set: SYS_ID, state: "complete" }, 'view "batch" does not take state; it takes: update_set, limit, offset, max_response_bytes.'],
+      [{ view: "scan_findings", payload: true }, 'view "scan_findings" does not take payload; it takes: result, check, category, priority, source_table, include_muted, limit, offset, max_response_bytes.'],
+      [{ view: "update_sets", name_contains: "^" }, '"name_contains" is empty once escaped.'],
+      [{ view: "update_sets", state: "previewed" }, 'state for view "update_sets" must be one of in progress, complete, ignore.'],
+      [{ view: "upgrade_skipped", upgrade: "newest" }, '"upgrade" must be "latest" or a 32-character sys_id.'],
+      [{ view: "update_sets", updated_since: "yesterday" }, '"updated_since" must be "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS" (UTC).'],
+      [{ view: "scan_findings", source_table: "Not A Table" }, '"source_table" must be a table name.'],
+    ] as const) {
       const result = await call(args);
       expect(result.isError, JSON.stringify(args)).toBe(true);
-      expect(textOf(result), JSON.stringify(args)).toContain("Error category: conflict.");
+      expect(textOf(result), JSON.stringify(args)).toContain(`${message} Error category: conflict.`);
       expect(textOf(result)).toContain("Retry after correcting the request or configuration.");
+      // Never the generic conflict sentence, never the value sent.
+      expect(textOf(result)).not.toContain("conflicting resource state");
+      expect(textOf(result)).not.toMatch(/newest|yesterday|Not A Table/u);
     }
     expect(reached).toBe(0);
   });

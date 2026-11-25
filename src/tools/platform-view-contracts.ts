@@ -23,6 +23,7 @@ import {
   MAX_RESPONSE_BYTES_MIN,
   escapeQueryValue,
 } from "../utils.js";
+import { createInvalidArgumentError } from "../tool-error.js";
 import type { ServiceNowToolHandlerServices } from "./tool-module.js";
 
 // ---------------------------------------------------------------------------
@@ -280,12 +281,111 @@ export function platformViewReadTables(view: PlatformView, args: Readonly<Record
 // Canonical arguments
 // ---------------------------------------------------------------------------
 
-/** Raised when arguments that passed the input schema are still unusable. Never echoes a value. */
+/** An argument of the tool, by the name its input schema gives it. */
+export type PlatformViewArgument = keyof PlatformViewInput;
+
+/**
+ * Why arguments that passed the input schema are still unusable. Each problem
+ * is a fixed sentence over the names of the tool's own arguments and views,
+ * never a value the caller sent.
+ */
+export type PlatformViewArgumentProblem =
+  /** The arguments do not parse (not reached after the schema has parsed them). */
+  | { readonly kind: "invalid" }
+  /** Selectors the view does not take. */
+  | { readonly kind: "not_taken"; readonly view: PlatformView; readonly arguments: readonly PlatformViewArgument[] }
+  /** A text selector that is empty once escaped. */
+  | { readonly kind: "empty"; readonly argument: PlatformViewArgument }
+  /** A value that is not a sys_id (or `latest`, where that is allowed). */
+  | { readonly kind: "not_sys_id"; readonly argument: PlatformViewArgument; readonly orLatest?: boolean }
+  /** A scope that is neither a sys_id nor `global`. */
+  | { readonly kind: "not_scope"; readonly argument: PlatformViewArgument }
+  /** A time that is not a stored UTC time. */
+  | { readonly kind: "not_utc_time"; readonly argument: PlatformViewArgument }
+  /** A state the view does not have. */
+  | { readonly kind: "bad_state"; readonly view: PlatformView }
+  /** A value that is not a table name. */
+  | { readonly kind: "not_table_name"; readonly argument: PlatformViewArgument }
+  /** A number outside the fixed set the view takes. */
+  | { readonly kind: "not_one_of_numbers"; readonly argument: PlatformViewArgument; readonly view: PlatformView; readonly allowed: readonly number[] }
+  /** A view that needs one selector. */
+  | { readonly kind: "needs"; readonly view: PlatformView; readonly argument: PlatformViewArgument }
+  /** A view that needs exactly one of several selectors. */
+  | { readonly kind: "needs_one_of"; readonly view: PlatformView; readonly arguments: readonly PlatformViewArgument[] }
+  /** A flag set to true that needs another argument. */
+  | { readonly kind: "flag_needs"; readonly argument: PlatformViewArgument; readonly needs: PlatformViewArgument }
+  /** `include_children: false` given with `batch_root`. */
+  | { readonly kind: "children_with_batch_root" };
+
+const ARGUMENT_NAME = /^[a-z][a-z_]{0,31}$/u;
+const MAX_NAMED_ARGUMENTS = 4;
+
+/** An argument or view name, quoted; a name that is not one of the tool's is never echoed. */
+function nameOf(candidate: string): string {
+  return ARGUMENT_NAME.test(candidate) ? candidate : "an argument";
+}
+
+/** The names given, four at most, then how many more: for the arguments a call got wrong. */
+function listOf(names: readonly string[]): string {
+  const shown = names.slice(0, MAX_NAMED_ARGUMENTS).map(nameOf);
+  return names.length > shown.length ? `${shown.join(", ")} and ${names.length - shown.length} more` : shown.join(", ");
+}
+
+/** The sentence for a problem: fixed words and the names of the tool's own arguments. */
+export function platformViewArgumentMessage(problem: PlatformViewArgumentProblem): string {
+  switch (problem.kind) {
+    case "invalid":
+      return "The arguments do not match the input schema of sn_platform_view; check each against it.";
+    case "not_taken": {
+      const taken = PLATFORM_VIEW_SELECTORS[problem.view] ?? [];
+      return `view "${nameOf(problem.view)}" does not take ${listOf(problem.arguments)}; it takes: ${taken.map(nameOf).join(", ")}.`;
+    }
+    case "empty":
+      return `"${nameOf(problem.argument)}" is empty once escaped.`;
+    case "not_sys_id":
+      return problem.orLatest === true
+        ? `"${nameOf(problem.argument)}" must be "latest" or a 32-character sys_id.`
+        : `"${nameOf(problem.argument)}" must be a 32-character sys_id.`;
+    case "not_scope":
+      return `"${nameOf(problem.argument)}" must be "global" or a 32-character scope sys_id.`;
+    case "not_utc_time":
+      return `"${nameOf(problem.argument)}" must be "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS" (UTC).`;
+    case "bad_state": {
+      const states: readonly string[] = problem.view === "update_sets" ? UPDATE_SET_STATES : REMOTE_UPDATE_SET_STATES;
+      return `state for view "${nameOf(problem.view)}" must be one of ${states.join(", ")}.`;
+    }
+    case "not_table_name":
+      return `"${nameOf(problem.argument)}" must be a table name.`;
+    case "not_one_of_numbers":
+      return `${nameOf(problem.argument)} for view "${nameOf(problem.view)}" must be one of ${problem.allowed
+        .filter((value) => Number.isInteger(value))
+        .join(", ")}.`;
+    case "needs":
+      return `view "${nameOf(problem.view)}" needs ${nameOf(problem.argument)}.`;
+    case "needs_one_of":
+      return `view "${nameOf(problem.view)}" needs exactly one of ${problem.arguments.map(nameOf).join(", ")}.`;
+    case "flag_needs":
+      return `${nameOf(problem.argument)}: true needs ${nameOf(problem.needs)}.`;
+    case "children_with_batch_root":
+      return "batch_root includes its descendants, so include_children cannot be false with it.";
+  }
+}
+
+/**
+ * Raised when arguments that passed the input schema are still unusable. Its
+ * message is the caller-facing sentence for the problem
+ * ({@link platformViewArgumentMessage}); it never echoes a value.
+ */
 export class PlatformViewArgumentError extends Error {
-  constructor() {
-    super("Invalid sn_platform_view arguments");
+  constructor(readonly problem: PlatformViewArgumentProblem = { kind: "invalid" }) {
+    super(platformViewArgumentMessage(problem));
     this.name = "PlatformViewArgumentError";
   }
+}
+
+/** The trusted tool error for a problem the caller can correct. */
+export function platformViewArgumentToolError(problem: PlatformViewArgumentProblem): Error {
+  return createInvalidArgumentError(platformViewArgumentMessage(problem));
 }
 
 /** What a view handler receives: defaults applied, text escaped, sys_ids lowercase. */
@@ -345,47 +445,48 @@ export function canonicalPlatformViewArgs(args: Readonly<Record<string, unknown>
   // The shared `profile` selector is the dispatcher's, not a view selector.
   const local = Object.fromEntries(Object.entries(args).filter(([key]) => key !== "profile"));
   const parsed = platformViewInputSchema.safeParse(local);
-  if (!parsed.success) throw new PlatformViewArgumentError();
+  if (!parsed.success) throw new PlatformViewArgumentError({ kind: "invalid" });
   const input = parsed.data;
   const allowed = new Set<string>(["view", ...PLATFORM_VIEW_SELECTORS[input.view]]);
-  for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined && !allowed.has(key)) throw new PlatformViewArgumentError();
-  }
+  const notTaken = Object.entries(input)
+    .filter(([key, value]) => value !== undefined && !allowed.has(key))
+    .map(([key]) => key as PlatformViewArgument);
+  if (notTaken.length > 0) throw new PlatformViewArgumentError({ kind: "not_taken", view: input.view, arguments: notTaken });
 
   const out: Record<string, unknown> = { ...input };
-  const escaped = (value: string): string => {
+  const escaped = (value: string, argument: PlatformViewArgument): string => {
     const clean = escapeQueryValue(value).trim();
-    if (clean.length === 0) throw new PlatformViewArgumentError();
+    if (clean.length === 0) throw new PlatformViewArgumentError({ kind: "empty", argument });
     return clean;
   };
   for (const key of TEXT_KEYS) {
-    if (typeof input[key] === "string") out[key] = escaped(input[key]);
+    if (typeof input[key] === "string") out[key] = escaped(input[key], key);
   }
   for (const key of ID_OR_NAME_KEYS) {
     const value = input[key];
-    if (typeof value === "string") out[key] = HEX_SYS_ID.test(value) ? value.toLowerCase() : escaped(value);
+    if (typeof value === "string") out[key] = HEX_SYS_ID.test(value) ? value.toLowerCase() : escaped(value, key);
   }
   for (const key of LATEST_OR_ID_KEYS) {
     const value = input[key];
     if (typeof value !== "string") continue;
     if (value === "latest") continue;
-    if (!HEX_SYS_ID.test(value)) throw new PlatformViewArgumentError();
+    if (!HEX_SYS_ID.test(value)) throw new PlatformViewArgumentError({ kind: "not_sys_id", argument: key, orLatest: true });
     out[key] = value.toLowerCase();
   }
   if (input.groups !== undefined) out.groups = [...new Set(input.groups)];
   if (input.updated_since !== undefined) {
-    const value = escaped(input.updated_since);
-    if (!STORED_UTC.test(value)) throw new PlatformViewArgumentError();
+    const value = escaped(input.updated_since, "updated_since");
+    if (!STORED_UTC.test(value)) throw new PlatformViewArgumentError({ kind: "not_utc_time", argument: "updated_since" });
     out.updated_since = value;
   }
   if (input.state !== undefined) {
     const states: readonly string[] =
       input.view === "update_sets" ? UPDATE_SET_STATES : REMOTE_UPDATE_SET_STATES;
     // A state is a fixed choice value, so it is matched, never escaped into a query.
-    if (!states.includes(input.state)) throw new PlatformViewArgumentError();
+    if (!states.includes(input.state)) throw new PlatformViewArgumentError({ kind: "bad_state", view: input.view });
   }
   if (input.source_table !== undefined && !TABLE_NAME.test(String(out.source_table))) {
-    throw new PlatformViewArgumentError();
+    throw new PlatformViewArgumentError({ kind: "not_table_name", argument: "source_table" });
   }
   return Object.freeze({
     ...out,

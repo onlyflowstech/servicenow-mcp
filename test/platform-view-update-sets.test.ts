@@ -135,7 +135,11 @@ describe("update_sets", () => {
 
   it("refuses a scope given by name: it would need a read outside the plan", async () => {
     const { error, instance } = await rejected(world(), { view: "update_sets", application: "x_acme_app" });
-    expect(trustedToolErrorDescriptor(error)?.category).toBe("conflict");
+    expect(trustedToolErrorDescriptor(error)).toMatchObject({
+      category: "conflict",
+      reason: "invalid_argument",
+      message: '"application" must be "global" or a 32-character scope sys_id.',
+    });
     expect(instance.calls).toEqual([]);
   });
 
@@ -289,13 +293,19 @@ describe("changes", () => {
   });
 
   it("refuses a payload without one named change, and a call with both or neither set selector", async () => {
-    for (const args of [
-      { view: "changes", update_set: SET_ID, payload: true },
-      { view: "changes", update_set: SET_ID, remote_update_set: REMOTE_ID },
-      { view: "changes" },
-    ]) {
+    const needsOne = 'view "changes" needs exactly one of update_set, remote_update_set.';
+    for (const [args, message] of [
+      [{ view: "changes", update_set: SET_ID, payload: true }, "payload: true needs change."],
+      [{ view: "changes", update_set: SET_ID, remote_update_set: REMOTE_ID }, needsOne],
+      [{ view: "changes" }, needsOne],
+    ] as const) {
       const { error, instance } = await rejected(world(), args);
-      expect(trustedToolErrorDescriptor(error)?.category, JSON.stringify(args)).toBe("conflict");
+      expect(trustedToolErrorDescriptor(error), JSON.stringify(args)).toMatchObject({
+        category: "conflict",
+        reason: "invalid_argument",
+        retry: "retry_after_correction",
+        message,
+      });
       expect(instance.calls).toEqual([]);
     }
   });
@@ -512,7 +522,23 @@ describe("remote_update_sets", () => {
 
   it("refuses problems without one set", async () => {
     const { error } = await rejected(world(), { view: "remote_update_sets", problems: true });
-    expect(trustedToolErrorDescriptor(error)?.category).toBe("conflict");
+    expect(trustedToolErrorDescriptor(error)).toMatchObject({
+      category: "conflict",
+      reason: "invalid_argument",
+      message: "problems: true needs remote_update_set.",
+    });
+  });
+
+  it("names the selector a view that needs one was given none of", async () => {
+    for (const view of ["update_set", "batch"] as const) {
+      const { error, instance } = await rejected(world(), { view });
+      expect(trustedToolErrorDescriptor(error), view).toMatchObject({
+        category: "conflict",
+        reason: "invalid_argument",
+        message: `view "${view}" needs update_set.`,
+      });
+      expect(instance.calls).toEqual([]);
+    }
   });
 
   it("keeps the set when its problems are denied, and says so", async () => {

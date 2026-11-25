@@ -41,6 +41,7 @@ import {
   type CanonicalPlatformViewArgs,
   type PlatformViewData,
   UPGRADE_KINDS,
+  platformViewArgumentToolError,
 } from "./platform-view-contracts.js";
 import { bulletList, headline, renderMarkdown, table, text, untrustedBlock, type MarkdownFragment } from "./markdown.js";
 import { envelopeCompatibilityResult } from "./result-envelope.js";
@@ -406,7 +407,12 @@ export function createUpgradeSkippedHandler(
 
     // A disposition outside the skipped set is a different view's question.
     if (args.disposition !== undefined && !(SKIPPED_DISPOSITIONS as readonly number[]).includes(args.disposition)) {
-      throw createToolError("conflict", "retry_after_correction");
+      throw platformViewArgumentToolError({
+        kind: "not_one_of_numbers",
+        argument: "disposition",
+        view: "upgrade_skipped",
+        allowed: SKIPPED_DISPOSITIONS,
+      });
     }
 
     // Every field the view filters or sorts on must be readable, or the query

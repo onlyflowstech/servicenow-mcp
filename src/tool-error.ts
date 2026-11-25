@@ -50,7 +50,8 @@ export type ToolErrorReason =
   | "ambiguous_ci_name"
   | "start_ci_required"
   | "argument_too_long"
-  | "metadata_read_refused";
+  | "metadata_read_refused"
+  | "invalid_argument";
 
 export interface ToolErrorDescriptor {
   readonly category: ToolErrorCategory;
@@ -328,6 +329,34 @@ export function createArgumentTooLongError(argument: "ci_name" | "type" | "class
     category: "conflict",
     reason: "argument_too_long",
     message: `The ${name} argument is longer than ${Number.isSafeInteger(max) ? max : 0} characters. Shorten it and try again.`,
+    retry: "retry_after_correction",
+  });
+}
+
+const MAX_INVALID_ARGUMENT_MESSAGE = 300;
+const INVALID_ARGUMENT_FALLBACK = "An argument is invalid; check it against the tool's input schema.";
+
+/**
+ * Issue the trusted error for an argument that passed the input schema but
+ * cannot be used: a selector the view does not take, a value outside its
+ * form, a pair that must go together. `sentence` is built by the tool from
+ * fixed words and the names of the tool's own arguments, never from a value
+ * the caller or the instance sent. As a backstop it must be printable ASCII on
+ * one line and at most 300 characters; anything else is replaced by a fixed
+ * sentence.
+ */
+export function createInvalidArgumentError(sentence: string): Error {
+  const message =
+    typeof sentence === "string" &&
+    sentence.length > 0 &&
+    sentence.length <= MAX_INVALID_ARGUMENT_MESSAGE &&
+    /^[\x20-\x7e]+$/u.test(sentence)
+      ? sentence
+      : INVALID_ARGUMENT_FALLBACK;
+  return issue({
+    category: "conflict",
+    reason: "invalid_argument",
+    message,
     retry: "retry_after_correction",
   });
 }

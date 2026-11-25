@@ -575,16 +575,27 @@ describe("evaluate: field policy and failures", () => {
 
   it("refuses a call without exactly one scope selector", async () => {
     const handler = createEvaluateHandler();
-    for (const args of [
+    const needsOne = 'view "evaluate" needs exactly one of update_set, batch_root, remote_update_set.';
+    const messages = [
+      needsOne,
+      needsOne,
+      "batch_root includes its descendants, so include_children cannot be false with it.",
+    ];
+    for (const [index, args] of [
       {},
       { update_set: SET_ID, remote_update_set: REMOTE_ID },
       { batch_root: SET_ID, include_children: false },
-    ]) {
+    ].entries()) {
       const error = await handler(canonicalPlatformViewArgs({ view: "evaluate", ...args }), { serviceNow: {} } as never, allReadable).then(
         () => undefined,
         (caught: unknown) => caught
       );
-      expect(trustedToolErrorDescriptor(error)).toMatchObject({ category: "conflict", retry: "retry_after_correction" });
+      expect(trustedToolErrorDescriptor(error)).toMatchObject({
+        category: "conflict",
+        reason: "invalid_argument",
+        retry: "retry_after_correction",
+        message: messages[index],
+      });
     }
   });
 });

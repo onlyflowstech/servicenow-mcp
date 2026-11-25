@@ -582,7 +582,8 @@ describe("scan_findings: behind the dispatcher", () => {
     const { call } = await harness(ops, { tableAccess: readPolicy(PLATFORM_VIEW_ALL_TABLES), modules: [moduleWith(handleScanFindings)] });
     const result = await call({ view: "scan_findings", result: "SCN0001" });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("Error category: conflict.");
+    expect(textOf(result)).toContain('"result" must be "latest" or a 32-character sys_id. Error category: conflict.');
+    expect(textOf(result)).not.toContain("SCN0001");
     expect(instance.calls).toEqual([]);
   });
 });

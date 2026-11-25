@@ -95,7 +95,7 @@ import type {
 } from "../update-set-eval/types.js";
 import { FlowViewScopeBudget } from "./flow-view-module.js";
 import { bulletList, headline, renderMarkdown, table, text, untrustedBlock, type MarkdownFragment } from "./markdown.js";
-import type { CanonicalPlatformViewArgs } from "./platform-view-contracts.js";
+import { platformViewArgumentToolError, type CanonicalPlatformViewArgs } from "./platform-view-contracts.js";
 import {
   FIELD_POLICY_HINT,
   STATS_PATH,
@@ -365,10 +365,16 @@ const textOrNull = (value: unknown): string | null => scalar(value) ?? null;
 /** Exactly one of `update_set`, `batch_root` or `remote_update_set`. */
 function selectorOf(args: CanonicalPlatformViewArgs): Selector {
   const given = [args.update_set, args.batch_root, args.remote_update_set].filter((value) => value !== undefined);
-  if (given.length !== 1) throw createToolError("conflict", "retry_after_correction");
+  if (given.length !== 1) {
+    throw platformViewArgumentToolError({
+      kind: "needs_one_of",
+      view: "evaluate",
+      arguments: ["update_set", "batch_root", "remote_update_set"],
+    });
+  }
   if (args.batch_root !== undefined) {
     // A batch is the root with its descendants; leaving them out is a different question.
-    if (args.include_children === false) throw createToolError("conflict", "retry_after_correction");
+    if (args.include_children === false) throw platformViewArgumentToolError({ kind: "children_with_batch_root" });
     return { source: "local", id: args.batch_root, children: true };
   }
   const children = args.include_children !== false;

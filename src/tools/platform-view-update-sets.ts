@@ -51,7 +51,7 @@ import { uncachedOperations } from "../metadata-cache.js";
 import { createToolError } from "../tool-error.js";
 import { FlowViewScopeBudget } from "./flow-view-module.js";
 import { bulletList, headline, renderMarkdown, text, untrustedBlock, type MarkdownFragment } from "./markdown.js";
-import type { CanonicalPlatformViewArgs, PlatformView } from "./platform-view-contracts.js";
+import { platformViewArgumentToolError, type CanonicalPlatformViewArgs, type PlatformView } from "./platform-view-contracts.js";
 import {
   PAYLOAD_HINTS,
   payloadBytesFor,
@@ -537,7 +537,7 @@ async function viewUpdateSets(ctx: Ctx): Promise<CallToolResult> {
   const { args, access } = ctx;
   if (args.application !== undefined && args.application !== "global" && !SYS_ID.test(args.application.toLowerCase())) {
     // A scope is matched by its sys_id (or "global"); its name would need a read outside this view's plan.
-    throw createToolError("conflict", "retry_after_correction");
+    throw platformViewArgumentToolError({ kind: "not_scope", argument: "application" });
   }
   const clauses: string[] = [];
   const filterFields = ["sys_id"];
@@ -599,7 +599,7 @@ async function viewUpdateSets(ctx: Ctx): Promise<CallToolResult> {
 // ---------------------------------------------------------------------------
 
 async function viewUpdateSet(ctx: Ctx): Promise<CallToolResult> {
-  const selector = requiredSelector(ctx.args.update_set);
+  const selector = requiredSelector("update_set", ctx.args.update_set);
   const set = await findLocalSet(ctx, selector, UPDATE_SET_DETAIL_FIELDS);
   if (set.kind !== "found") return notFound(ctx, "update_set", set);
   const detail = projectSet(set.row)!;
@@ -702,9 +702,13 @@ async function viewUpdateSet(ctx: Ctx): Promise<CallToolResult> {
 async function viewChanges(ctx: Ctx): Promise<CallToolResult> {
   const { args, access } = ctx;
   const given = [args.update_set, args.remote_update_set].filter((value) => value !== undefined);
-  if (given.length !== 1) throw createToolError("conflict", "retry_after_correction");
+  if (given.length !== 1) {
+    throw platformViewArgumentToolError({ kind: "needs_one_of", view: "changes", arguments: ["update_set", "remote_update_set"] });
+  }
   // A payload is one named change's.
-  if (args.payload === true && args.change === undefined) throw createToolError("conflict", "retry_after_correction");
+  if (args.payload === true && args.change === undefined) {
+    throw platformViewArgumentToolError({ kind: "flag_needs", argument: "payload", needs: "change" });
+  }
   const remote = args.remote_update_set !== undefined;
   const setTable = remote ? "sys_remote_update_set" : "sys_update_set";
   const setField = remote ? "remote_update_set" : "update_set";
@@ -844,7 +848,7 @@ async function readPayload(
 
 async function viewBatch(ctx: Ctx): Promise<CallToolResult> {
   const { args } = ctx;
-  const selector = requiredSelector(args.update_set);
+  const selector = requiredSelector("batch", args.update_set);
   requireReadable(ctx, "sys_update_set", ["sys_id", "parent"]);
 
   // 1. The member, then its root: one scope.
@@ -937,7 +941,7 @@ async function viewRemoteUpdateSets(ctx: Ctx): Promise<CallToolResult> {
   const { args, access } = ctx;
   // Problems belong to one retrieved set.
   if (args.problems === true && args.remote_update_set === undefined) {
-    throw createToolError("conflict", "retry_after_correction");
+    throw platformViewArgumentToolError({ kind: "flag_needs", argument: "problems", needs: "remote_update_set" });
   }
   if (args.problems === true) return viewProblems(ctx, args.remote_update_set!);
 
@@ -1053,8 +1057,8 @@ async function viewProblems(ctx: Ctx, id: string): Promise<CallToolResult> {
 // Results and the handler
 // ---------------------------------------------------------------------------
 
-function requiredSelector(value: string | undefined): string {
-  if (value === undefined) throw createToolError("conflict", "retry_after_correction");
+function requiredSelector(view: PlatformView, value: string | undefined): string {
+  if (value === undefined) throw platformViewArgumentToolError({ kind: "needs", view, argument: "update_set" });
   return value;
 }
 

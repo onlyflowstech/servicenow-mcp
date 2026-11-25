@@ -217,7 +217,12 @@ describe("upgrade_skipped: dispositions", () => {
       () => undefined,
       (error: unknown) => error
     );
-    expect(trustedToolErrorDescriptor(rejected)).toMatchObject({ category: "conflict", retry: "retry_after_correction" });
+    expect(trustedToolErrorDescriptor(rejected)).toMatchObject({
+      category: "conflict",
+      reason: "invalid_argument",
+      retry: "retry_after_correction",
+      message: 'disposition for view "upgrade_skipped" must be one of 4, 9, 10, 11, 104.',
+    });
   });
 });
 
@@ -648,7 +653,8 @@ describe("upgrade_skipped: behind the dispatcher", () => {
     const { call } = await harness(ops, { tableAccess: readPolicy(PLATFORM_VIEW_ALL_TABLES), modules: [moduleWith(handleUpgradeSkipped)] });
     const result = await call({ view: "upgrade_skipped", upgrade: "Xanadu to Yokohama" });
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain("Error category: conflict.");
+    expect(textOf(result)).toContain('"upgrade" must be "latest" or a 32-character sys_id. Error category: conflict.');
+    expect(textOf(result)).not.toContain("Xanadu");
     expect(instance.calls).toEqual([]);
   });
 });

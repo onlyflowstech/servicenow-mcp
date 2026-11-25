@@ -19,7 +19,7 @@
  */
 
 import type { TableAccessRequest } from "../table-policy.js";
-import { createToolError } from "../tool-error.js";
+import { createInvalidArgumentError } from "../tool-error.js";
 import {
   PLATFORM_VIEWS,
   PLATFORM_VIEW_ALL_TABLES,
@@ -93,8 +93,9 @@ export function createPlatformViewToolModule(
       canonical = canonicalPlatformViewArgs(args);
     } catch (error) {
       // A selector the view does not take, a value that is empty once escaped,
-      // or a state the view does not have: the caller can correct it.
-      if (error instanceof PlatformViewArgumentError) throw createToolError("conflict", "retry_after_correction");
+      // or a state the view does not have: the caller can correct it, and the
+      // error says which argument.
+      if (error instanceof PlatformViewArgumentError) throw createInvalidArgumentError(error.message);
       throw error;
     }
     return handlers[canonical.view](canonical, services);
