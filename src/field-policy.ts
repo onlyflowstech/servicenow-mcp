@@ -1871,6 +1871,14 @@ export function fieldSelectionToSysparmFields(
   return isAllFieldSelection(selection) ? undefined : selection.join(",");
 }
 
+/**
+ * Identifier columns of a login session: the bare name, `session_id` and its
+ * prefixed or unseparated forms, `session_key` and `jsessionid`. It does not
+ * match other session columns such as `session_type` or `session_timeout`.
+ */
+const SESSION_IDENTIFIER_NAME =
+  /^(?:session|jsessionid)$|(?:^|_)session_?id$|(?:^|_)session_key$/u;
+
 /** Sensitive names are denied even if accidentally added to a table policy. */
 export function isSensitiveFieldName(candidate: unknown): boolean {
   if (typeof candidate !== "string") return true;
@@ -1880,9 +1888,11 @@ export function isSensitiveFieldName(candidate: unknown): boolean {
     /(?:^|_)(?:password|passwd|credential|credentials|secret|token|api_key|private_key|encryption_key|ssn)(?:_|$)/u.test(
       normalized
     ) ||
-    normalized === "social_security_number"
+    normalized === "social_security_number" ||
+    SESSION_IDENTIFIER_NAME.test(normalized)
   );
 }
+
 
 const EMPTY_FIELDS: ReadonlySet<string> = Object.freeze(new Set<string>()) as ReadonlySet<string>;
 

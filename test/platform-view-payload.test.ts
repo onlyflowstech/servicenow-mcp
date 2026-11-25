@@ -108,6 +108,22 @@ describe("payload view: masking", () => {
     expect(out.hidden_by_name).toBe(1);
   });
 
+  it("scrubs a session-identifier field by name, as an element and as an attribute, and leaves other session fields", async () => {
+    const payload = payloadOf("sys_script_include", {
+      name: "Caller",
+      glide_session_id: FAKE_SECRET,
+      session: FAKE_SECRET,
+      session_type: "interactive",
+    }).replace("<name>", `<u_note session_id="${FAKE_SECRET}">x</u_note><name>`);
+    const out = shown((await prepare(payload, ["sys_script_include"])).outcome);
+    expect(out.text).toContain(`<glide_session_id>${HIDDEN_MARK}</glide_session_id>`);
+    expect(out.text).toContain(`<session>${HIDDEN_MARK}</session>`);
+    expect(out.text).toContain(`session_id="${HIDDEN_MARK}"`);
+    expect(out.text).toContain("<session_type>interactive</session_type>");
+    expect(out.text).not.toContain(FAKE_SECRET);
+    expect(out.hidden_by_name).toBe(2);
+  });
+
   it("checks each nested record against its own table's types", async () => {
     const nested = `<sys_user action="INSERT_OR_UPDATE"><user_name>pat</user_name><user_password>${FAKE_SECRET}</user_password></sys_user>`;
     const { outcome, loaded } = await prepare(payloadOf("sys_ui_section", { name: "Section" }, nested), ["sys_ui_section"]);

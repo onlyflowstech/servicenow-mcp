@@ -264,6 +264,25 @@ describe("values by type and table (the shared helper)", () => {
     expect(JSON.stringify(data)).not.toMatch(/u_api_token|fake-token|"state"/u);
   });
 
+  it("drops the rows of a session-identifier field, even one the profile's entry lists, and keeps session_type", async () => {
+    const fixture = incidentFixture({
+      audit: [
+        auditRow(1, "2026-01-01 10:00:00", "priority"),
+        auditRow(2, "2026-01-01 10:01:00", "u_session_id", { newvalue: "fake-id-one" }),
+        auditRow(3, "2026-01-01 10:02:00", "session", { newvalue: "fake-id-two" }),
+        auditRow(4, "2026-01-01 10:03:00", "u_session_type", { newvalue: "kept" }),
+      ],
+    });
+    const fieldPolicy = {
+      fieldPolicy: { incident: { readable: ["sys_id", "sys_class_name", "priority", "u_session_id", "session", "u_session_type"] } },
+    };
+    const { result } = await run(fixture, { table: "incident", sys_id: ids.incident, sources: ["audit"] }, { tableAccess: FULL, fieldPolicy });
+    const data = dataOf(result);
+    expect(eventsOf(data).map((event) => event.field)).toEqual(["u_session_type", "priority"]);
+    expect(data.omitted).toEqual({ unreadable: 2, mismatch: 0 });
+    expect(JSON.stringify(data)).not.toMatch(/fake-id-(one|two)|u_session_id|"session"/u);
+  });
+
   it("cuts a long value at 2,000 characters and says so", async () => {
     const long = "x".repeat(HISTORY_LIMITS.MAX_VALUE_CHARS + 50);
     const fixture = incidentFixture({ audit: [auditRow(1, "2026-01-01 10:00:00", "short_description", { newvalue: long })] });
