@@ -699,9 +699,16 @@ profile names it, bound to the tools that need it.
   those tables, for a named-only table by name.
 - A `"*"` write grant does not cover `sys_atf_step`, `sys_variable_value` or
   `sys_element_mapping`, which hold what `sn_atf_author` checks when it adds a
-  step. Under `"*"` only
-  `sn_atf_author` writes them; the generic write tools need the table named for
-  write. Reads are unchanged.
+  step. Under `"*"` only `sn_atf_author` writes them; the generic write tools
+  need the table named for write. Reads are unchanged.
+- A `"*"` write grant does not cover the scheduled-job tables (`sysauto`, the
+  tables that extend it, and any table named `sysauto_<name>`), `sys_trigger`,
+  or `ecc_queue` and its numbered shards (`ecc_queue0000` and so on). No tool
+  writes them under `"*"`; a profile that writes them names them in
+  `tableAccess`. Other `ecc_queue_*` tables are covered as before. Where a call
+  reads the table hierarchy, a table that extends a scheduled-job table is
+  treated the same way. `sys_attachment` is written under `"*"` by `sn_attach`
+  uploads only; the other write tools need it named. Reads are unchanged.
 - A `"*"` field-policy entry narrows these six once the profile names them, as it
   does the ITSM tables; a value column is left out of a default read.
 - `sn_atf_author` checks each ATF step that names a table: `record_query`,

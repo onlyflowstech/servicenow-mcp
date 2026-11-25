@@ -1071,7 +1071,12 @@ async function askTableSelection(
         "  account's roles become the whole control. It also skips the per-tool\n" +
         "  binding and the related-table closure check. It does not cover\n" +
         `  ${NAMED_ONLY_TABLES.join(", ")};\n` +
-        "  name them to allow them.\n"
+        "  name them to allow them.\n" +
+        (operation === "WRITES"
+          ? "  A \"*\" write grant also leaves out the scheduled-job tables (sysauto and\n" +
+            "  the tables that extend it), sys_trigger and ecc_queue, and covers\n" +
+            "  sys_attachment only for sn_attach; name them to write them.\n"
+          : "")
     );
     return Object.freeze(["*"]);
   }

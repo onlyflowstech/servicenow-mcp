@@ -405,7 +405,12 @@ async function connect(fieldPolicy?: FieldPolicyConfigurationInput) {
     getConfig: vi.fn(() => CONFIG),
     getClient,
   } as unknown as ProfileManager;
-  const tableAccess = createTableAccessPolicy({ readTables: ["*"], writeTables: ["*"], targets: [] });
+  // The queue tables are named for write: a "*" write grant does not cover them.
+  const tableAccess = createTableAccessPolicy({
+    readTables: ["*"],
+    writeTables: ["*", "ecc_queue", "ecc_queue0003"],
+    targets: [],
+  });
   const executionContext: ExecutionContextDependencies = {
     requestMetadataProvider: {
       resolve: ({ requestId }) => ({

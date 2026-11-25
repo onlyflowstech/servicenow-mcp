@@ -42,6 +42,7 @@ import {
   WRITE_NAMED_ONLY_TABLES,
   authorizeTableAccess,
   createTableAccessPolicy,
+  isWriteNamedOnlyTable,
   type TableAccessPolicyInput,
 } from "../src/table-policy.js";
 import { registerServiceNowTools } from "../src/tools/index.js";
@@ -993,9 +994,10 @@ describe("a wildcard profile states what the system tables keep", () => {
     expect(other.system_tables.fully_writable).toContain("sys_user");
     expect(
       other.system_tables.fully_writable.length + other.system_tables.write_narrowed.length
-    ).toBe(BUILT_IN_TABLE_CLASSES.system.length - Object.keys(WRITE_NAMED_ONLY_TABLES).length);
+    ).toBe(BUILT_IN_TABLE_CLASSES.system.filter((table) => !isWriteNamedOnlyTable(table)).length);
     // A "*" write grant does not reach these for the generic write tools.
-    for (const table of Object.keys(WRITE_NAMED_ONLY_TABLES)) {
+    for (const table of BUILT_IN_TABLE_CLASSES.system.filter((entry) => isWriteNamedOnlyTable(entry))) {
+      expect(Object.keys(WRITE_NAMED_ONLY_TABLES), table).toContain(table);
       expect(other.system_tables.fully_writable, table).not.toContain(table);
       expect(other.system_tables.write_narrowed, table).not.toContain(table);
       expect(other.system_tables.fully_readable, table).toContain(table);
@@ -1059,7 +1061,7 @@ describe("a wildcard profile states what the system tables keep", () => {
       expect(system.fully_readable.includes(table), `${table} read`).toBe(read);
       expect(system.read_narrowed.includes(table), `${table} read narrowed`).toBe(!read);
       // A "*" write grant does not reach the write-named tables, so the card lists them in neither.
-      if (Object.hasOwn(WRITE_NAMED_ONLY_TABLES, table)) continue;
+      if (isWriteNamedOnlyTable(table)) continue;
       expect(system.fully_writable.includes(table), `${table} write`).toBe(write);
       expect(system.write_narrowed.includes(table), `${table} write narrowed`).toBe(!write);
     }

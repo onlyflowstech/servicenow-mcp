@@ -1419,7 +1419,7 @@ and must be valid ServiceNow identifiers.
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SN_ALLOWED_READ_TABLES` | ❌ | deny all | Tables permitted for read operations on the explicit `SN_PROFILE_NAME` environment profile only. Use `*` to allow every readable table except `sys_audit`, `sys_journal_field`, `sys_history_line`, `sys_audit_delete`, `sys_attachment_doc` and `sys_email`, which are covered only when named (see [Field policy](#field-policy)), and a few platform tables that no grant reaches. |
-| `SN_ALLOWED_WRITE_TABLES` | ❌ | deny all | Tables permitted for create, update, incident journal append, delete, upload, and confirmed batch operations on the explicit `SN_PROFILE_NAME` environment profile only. Use `*` to allow every writable table except the same six named-only tables and the few platform tables that no grant reaches. Write permission never implies read permission. |
+| `SN_ALLOWED_WRITE_TABLES` | ❌ | deny all | Tables permitted for create, update, incident journal append, delete, upload, and confirmed batch operations on the explicit `SN_PROFILE_NAME` environment profile only. Use `*` to allow every writable table except the same six named-only tables, the tables that must be named for writes (scheduled jobs, `sys_trigger`, `ecc_queue`, and `sys_attachment` for tools other than `sn_attach`; see below), and the few platform tables that no grant reaches. Write permission never implies read permission. |
 | `SN_TABLE_ACCESS_TARGETS` | Required for exact allowlisted caller-addressable tables; optional with `*` | `[]` | Trusted JSON classification with `table`, exact permitted `tools`, `kind` (`canonical`, `alias`, `view`, or `extension`), literal `closureComplete: true`, and `relatedTables`: the target itself plus any backing or parent tables the operator declares. The loader checks that every related table has the target's operation permission; it does not derive the list from the instance, and the list grants no access. A self-only list is valid for a `canonical` target; `alias`, `view` and `extension` targets must name at least one backing table, and a view or alias should declare every table it reads, because it returns data from each of them whatever the list says. With `*`, omitted target entries use the wildcard operation grant; explicit target entries can still narrow tools and check their related tables. |
 | `SN_FIELD_POLICY_DEFINITIONS` | ❌ | no narrowing | Field policy for the explicit `SN_PROFILE_NAME` environment profile only, like the `SN_ALLOWED_*` variables. **If `~/.servicenow-mcp/config.json` exists, setting this variable stops startup**; give those profiles their own `fieldPolicy` instead. The value is trusted JSON, at most 65,536 characters: either a table map keyed by table name or `*`, the same shape as a profile's `fieldPolicy`, or an object holding the profile keys (`fieldPolicy`, or `readableTableFields` / `writableTableFields`), not both. Each field set is a list of exact field names or `"*"`; `["*"]` means `"*"` in that exact form only, and patterns such as `"u_*"` are rejected. A malformed value stops startup with the key named. Sensitive field names are always denied. See [Field policy](#field-policy). |
 | `SN_ENCODED_QUERY_READ_POLICY` | ❌ | deny all | Trusted JSON object containing bounded `rules` for an exact `sn_query`/table pair. Each rule requires `maxLength`, `maxTerms`, readable `fields`, supported `operators`, `maxLimit`, `maxOffset`, and `maxResponseBytes`. No rule can authorize a write or another tool. |
@@ -1661,15 +1661,34 @@ for by name: `oldvalue` and `newvalue` for `sys_audit`; `value` for
 grants for `sys_attachment` and the record's table, and never reads
 `sys_attachment_doc`.
 
-**A `"*"` write grant does not cover three ATF tables.** `sys_atf_step`,
-`sys_variable_value` and `sys_element_mapping` hold the step types, input values
-and pill mappings that `sn_atf_author` checks when it adds a step. Under a `"*"`
-write grant they are written by `sn_atf_author` only; `sn_create`, `sn_update`, `sn_delete`, `sn_batch` and
-attachment uploads reach them only when `tableAccess` names the table for write,
-and the refusal names the table and the grant that allows it. Reads are
-unchanged. `sys_variable_value` and `sys_element_mapping` also hold other
-variables' values and mappings (catalog variables, for example), so a profile
-that writes those with the generic tools needs to name them.
+**A `"*"` write grant does not cover some tables.** These tables are written
+under `"*"` only by the tool named with them, or by no tool; `sn_create`,
+`sn_update`, `sn_delete`, `sn_batch` and attachment uploads reach them only when
+`tableAccess` names the table for write, and the refusal names the table and the
+grant that allows it. Reads are unchanged.
+
+- `sys_atf_step`, `sys_variable_value` and `sys_element_mapping` hold the step
+  types, input values and pill mappings that `sn_atf_author` checks when it adds
+  a step. Under `"*"` `sn_atf_author` writes them. `sys_variable_value` and
+  `sys_element_mapping` also hold other variables' values and mappings (catalog
+  variables, for example), so a profile that writes those with the generic tools
+  needs to name them.
+- The scheduled-job tables: `sysauto`, the tables that extend it
+  (`sysauto_script`, `sysauto_bm_script`, `sysauto_template`, `sysauto_report`,
+  `sysauto_pa`, `sysauto_par`, `sysauto_indicator`,
+  `sysauto_indicator_notifications`, `sysauto_internal_timer`,
+  `sysauto_kb_assist_job`, `sysauto_ms_report_builder`, `sysauto_query_builder`,
+  `sysauto_scan`, `sysauto_dm_cdc_collector`, `scheduled_data_export`,
+  `scheduled_data_import`, `scheduled_import_set`, `cds_client_schedule`,
+  `ml_training_request_schedule`, `sys_cs_timer_event`) and any table named
+  `sysauto_<name>`; also `sys_trigger`, and `ecc_queue` with its numbered shards
+  (`ecc_queue0000` and so on). No tool writes them under `"*"`. Other
+  `ecc_queue_*` tables are covered as before. Where the instance's table
+  hierarchy is read for a call (the field-type lookup), a table that extends one
+  of these is treated the same way; a profile that names such a table may write
+  it. A profile that writes any of these tables names them in `tableAccess`.
+- `sys_attachment` is written under `"*"` by `sn_attach` uploads only; the other
+  write tools need it named.
 
 **Database views and extension tables are not covered by the name list.** The
 six tables are matched by table name. A database view built over one of them (a

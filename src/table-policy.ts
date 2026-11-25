@@ -107,24 +107,97 @@ const NAMED_ONLY_SET: ReadonlySet<string> = new Set(NAMED_ONLY_TABLES);
 
 /**
  * Tables a "*" WRITE grant does not cover, each with the tools it still covers
- * them for. Reads are unchanged: a "*" read grant reaches these tables as
- * before. Under "*", a generic write tool (sn_create, sn_update, sn_delete,
- * sn_batch, an attachment upload) reaches one of them only when the profile
- * names the table for write.
+ * them for (an empty list: no tool). Reads are unchanged: a "*" read grant
+ * reaches these tables as before. Under "*", a generic write tool (sn_create,
+ * sn_update, sn_delete, sn_batch, an attachment upload) reaches one of them
+ * only when the profile names the table for write.
  *
- * They are the tables that hold what sn_atf_author checks when it adds a step:
- * the step itself (its type and test), the input values (the table a step
- * names, its conditions, its ACL setting) and the mapping rows that tie an
- * input to a step-output pill. A generic write could change them after the
- * check, so sn_atf_author alone keeps its planned writes under "*".
- * sys_atf_test, sys_atf_test_suite and sys_atf_test_suite_test are not listed:
- * sn_atf_author checks nothing stored in them. The list is deliberately short.
+ * Three groups:
+ * - The tables that hold what sn_atf_author checks when it adds a step: the
+ *   step itself (its type and test), the input values (the table a step names,
+ *   its conditions, its ACL setting) and the mapping rows that tie an input to
+ *   a step-output pill. A generic write could change them after the check, so
+ *   sn_atf_author alone keeps its planned writes under "*".
+ *   sys_atf_test, sys_atf_test_suite and sys_atf_test_suite_test are not
+ *   listed: sn_atf_author checks nothing stored in them.
+ * - The tables whose rows run on a schedule or are queued for MID Servers:
+ *   `sysauto` (Scheduled Job, whose classes all carry a script condition) and
+ *   the classes that extend it, `sys_trigger`, and `ecc_queue`.
+ * - `sys_attachment`: a record there names the table and record it belongs to,
+ *   so only the attachment upload, which writes it for a table the profile
+ *   already grants, keeps it under "*".
+ *
+ * Names that cannot be listed are matched by rule (see
+ * {@link writeNamedOnlyTools}): any `sysauto_<name>` table and the numbered
+ * `ecc_queue` shards. The list is deliberately short.
  */
 export const WRITE_NAMED_ONLY_TABLES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   sys_atf_step: Object.freeze(["sn_atf_author"]),
   sys_variable_value: Object.freeze(["sn_atf_author"]),
   sys_element_mapping: Object.freeze(["sn_atf_author"]),
+  sys_attachment: Object.freeze(["sn_attach"]),
+  sys_trigger: Object.freeze([]),
+  ecc_queue: Object.freeze([]),
+  sysauto: Object.freeze([]),
+  sysauto_script: Object.freeze([]),
+  sysauto_bm_script: Object.freeze([]),
+  sysauto_template: Object.freeze([]),
+  sysauto_report: Object.freeze([]),
+  sysauto_pa: Object.freeze([]),
+  sysauto_par: Object.freeze([]),
+  sysauto_indicator: Object.freeze([]),
+  sysauto_indicator_notifications: Object.freeze([]),
+  sysauto_internal_timer: Object.freeze([]),
+  sysauto_kb_assist_job: Object.freeze([]),
+  sysauto_ms_report_builder: Object.freeze([]),
+  sysauto_query_builder: Object.freeze([]),
+  sysauto_scan: Object.freeze([]),
+  sysauto_dm_cdc_collector: Object.freeze([]),
+  scheduled_data_export: Object.freeze([]),
+  scheduled_data_import: Object.freeze([]),
+  scheduled_import_set: Object.freeze([]),
+  cds_client_schedule: Object.freeze([]),
+  ml_training_request_schedule: Object.freeze([]),
+  sys_cs_timer_event: Object.freeze([]),
 });
+
+const SCHEDULED_JOB_PREFIX = "sysauto_";
+const MID_SERVER_QUEUE_SHARD = /^ecc_queue[0-9]+$/u;
+const NO_TOOLS: readonly string[] = Object.freeze([]);
+
+/**
+ * The tools a "*" write grant still covers `table` for, or undefined when it
+ * covers the table for every tool. It reads {@link WRITE_NAMED_ONLY_TABLES},
+ * then the rules for names that cannot be listed: any table named
+ * `sysauto_<...>` and a numbered `ecc_queue` shard (the base name and digits
+ * only; other `ecc_queue_*` tables are not queues and are not matched).
+ */
+export function writeNamedOnlyTools(table: string): readonly string[] | undefined {
+  if (Object.hasOwn(WRITE_NAMED_ONLY_TABLES, table)) return WRITE_NAMED_ONLY_TABLES[table];
+  if (table.startsWith(SCHEDULED_JOB_PREFIX) || MID_SERVER_QUEUE_SHARD.test(table)) return NO_TOOLS;
+  return undefined;
+}
+
+/**
+ * Whether a "*" write grant does not cover `table` for `tool` (for every tool
+ * when `tool` is omitted, which is the question a closure of tables asks).
+ */
+export function isWriteNamedOnlyTable(table: string, tool?: string): boolean {
+  const tools = writeNamedOnlyTools(table);
+  return tools !== undefined && (tool === undefined || !tools.includes(tool));
+}
+
+/**
+ * Whether the allowlist for `operation` names `table` itself. A "*" does not
+ * count: this is the question for a table a "*" grant does not cover.
+ */
+export function allowlistNamesTable(
+  policy: TableAccessPolicy,
+  operation: TableAccessOperation,
+  table: string
+): boolean {
+  return (operation === "read" ? policy.readTables : policy.writeTables).includes(table);
+}
 
 /**
  * Tables no tool reaches, for read or write, whatever the allowlist grants:
@@ -625,9 +698,7 @@ function allowlistGrantsAllTables(allowlist: readonly string[]): boolean {
  */
 function wildcardExcludes(table: string, operation: TableAccessOperation, tool?: string): boolean {
   if (NAMED_ONLY_SET.has(table)) return true;
-  if (operation !== "write") return false;
-  const tools = Object.hasOwn(WRITE_NAMED_ONLY_TABLES, table) ? WRITE_NAMED_ONLY_TABLES[table] : undefined;
-  return tools !== undefined && (tool === undefined || !tools.includes(tool));
+  return operation === "write" && isWriteNamedOnlyTable(table, tool);
 }
 
 /**

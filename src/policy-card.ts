@@ -27,6 +27,7 @@ import {
   NAMED_ONLY_TABLES,
   WRITE_NAMED_ONLY_TABLES,
   authorizeTableAccess,
+  isWriteNamedOnlyTable,
   type TableAccessPolicy,
 } from "./table-policy.js";
 
@@ -160,11 +161,33 @@ function systemTableAccess(
     if (read) (fields.readable === "*" ? out.fully_readable : out.read_narrowed).push(table);
     // A "*" write grant does not reach these tables for the generic write tools,
     // so the wildcard row says nothing about writing them.
-    if (write && !Object.hasOwn(WRITE_NAMED_ONLY_TABLES, table)) {
+    if (write && !isWriteNamedOnlyTable(table)) {
       (fields.writable === "*" ? out.fully_writable : out.write_narrowed).push(table);
     }
   }
   return out;
+}
+
+/**
+ * The card's lines about tables a "*" write grant does not cover, one per set
+ * of tools that still keep them, then the names matched by rule.
+ */
+function writeNamedOnlyLines(): string[] {
+  const groups = new Map<string, string[]>();
+  for (const [table, tools] of Object.entries(WRITE_NAMED_ONLY_TABLES)) {
+    const key = tools.join(", ");
+    groups.set(key, [...(groups.get(key) ?? []), table]);
+  }
+  const lines = [...groups].map(
+    ([tools, tables]) =>
+      `A "*" write grant does not cover ${tables.join(", ")}` +
+      `${tools === "" ? "" : ` except for ${tools}`}; name ${tables.length === 1 ? "it" : "them"} to write ${tables.length === 1 ? "it" : "them"}.`
+  );
+  lines.push(
+    "  The same holds for any table named sysauto_<name>, for numbered ecc_queue shards",
+    "  (ecc_queue0000, ...), and for a table that extends one of these when its parent tables are known."
+  );
+  return lines;
 }
 
 function classOf(table: string): CardTableRow["class"] {
@@ -381,7 +404,7 @@ export function renderPolicyCard(card: PolicyCard): string {
     `A "*" field-policy entry covers ITSM, named-only, platform and custom tables, never the ${BUILT_IN_TABLE_CLASSES.system.length} system tables;`,
     "  a system table is narrowed only by naming it.",
     `A "*" table grant never covers ${NAMED_ONLY_TABLES.join(", ")}; they are granted by name only.`,
-    `A "*" write grant does not cover ${Object.keys(WRITE_NAMED_ONLY_TABLES).join(", ")} except for sn_atf_author; name them to write them.`,
+    ...writeNamedOnlyLines(),
     `Explicit-listing fields (${card.explicit_write_fields.join(", ")}): writable only where`,
     "  a profile lists them by name; a writable wildcard never covers them. A listed one is",
     "  shown in [+...] after the writable fields."

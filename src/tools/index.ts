@@ -80,9 +80,11 @@ import {
 import type { McpServerRegistrationSurface } from "../server.js";
 import {
   TablePolicyError,
+  allowlistNamesTable,
   authorizeTableAccessPlan,
   isTablePolicyError,
   isUnreachableTable,
+  isWriteNamedOnlyTable,
   tablePolicyDenialMessage,
 } from "../table-policy.js";
 import { StructuredQueryError } from "../structured-query.js";
@@ -768,6 +770,28 @@ function registerStandardTool(
               tool: tool.definition.name,
             })
           );
+        }
+        // A write to a table that extends one a "*" write grant does not cover
+        // (a custom scheduled-job class) needs the table named, like its
+        // parent. The scope already holds the chains: no request.
+        for (const entry of access.requests) {
+          if (entry.operation !== "write") continue;
+          const covered = scopeTableBehind(hiddenFieldScope, [entry.table], (parent) =>
+            isWriteNamedOnlyTable(parent, tool.definition.name)
+          );
+          if (
+            covered !== undefined &&
+            !allowlistNamesTable(context.effectivePolicy.tableAccess, "write", covered)
+          ) {
+            return policyRejection(
+              new TablePolicyError({
+                reason: "named_only",
+                operation: "write",
+                table: covered,
+                tool: tool.definition.name,
+              })
+            );
+          }
         }
         try {
           access = runWithHiddenFieldScope(hiddenFieldScope, resolvePlan);

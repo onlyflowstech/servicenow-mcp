@@ -255,7 +255,10 @@ authority, apart from a few platform tables that no grant reaches and attachment
 downloads from credential tables or tables that extend them. A grant of
 `sys_script`, `sys_user_role`, or a credential table for reading and writing
 records is honored and bounded only by the integration account's ServiceNow
-roles. Grant
+roles. A `"*"` write grant does not cover the scheduled-job tables (`sysauto` and
+the tables that extend it), `sys_trigger` or `ecc_queue`, and covers
+`sys_attachment` only for `sn_attach`; name them with `grant --write` to write
+them. Grant
 the narrowest set that does the job. A wildcard allowlist additionally skips
 both the per-tool binding and the related-table closure check; configure one
 deliberately in the profile file after reading `PRODUCTION-SECURITY.md`.

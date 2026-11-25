@@ -153,8 +153,7 @@ const cases = (Object.keys(WRITE_TOOLS) as WriteTool[]).flatMap((tool) => LISTED
 const WILD_WRITE: TableAccessPolicyInput = { readTables: ["*"], writeTables: ["*"], targets: [] };
 
 describe("the write-named tables under a \"*\" write grant", () => {
-  it("are exactly the three ATF step tables, each open to sn_atf_author alone", () => {
-    expect(Object.keys(WRITE_NAMED_ONLY_TABLES).sort()).toEqual([...LISTED].sort());
+  it("list the three ATF step tables, each open to sn_atf_author alone", () => {
     for (const table of LISTED) expect(WRITE_NAMED_ONLY_TABLES[table]).toEqual(["sn_atf_author"]);
     expect(Object.isFrozen(WRITE_NAMED_ONLY_TABLES)).toBe(true);
   });

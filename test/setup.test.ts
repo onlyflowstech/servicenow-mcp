@@ -1687,6 +1687,19 @@ describe("setup wizard", () => {
     expect(out).not.toContain("hunter2");
   });
 
+  it("tells the operator which write tables a \"*\" grant leaves out, on the write question only", async () => {
+    const ALL = "All tables (*)";
+    const script = [...HAPPY.slice(0, 5), ALL, ALL];
+    const { prompter } = await runWizard(script);
+    const stars = prompter.notes.filter((note) => note.includes('"*" grants every table'));
+    expect(stars).toHaveLength(2);
+    const [reads, writes] = stars;
+    expect(reads).not.toContain("scheduled-job");
+    expect(writes).toContain("scheduled-job tables (sysauto and");
+    expect(writes).toContain("sys_trigger and ecc_queue");
+    expect(writes).toContain("sys_attachment only for sn_attach; name them to write them.");
+  });
+
   it("says before the first question that no client CLI is installed", async () => {
     const { prompter, events } = transcriptOf(scriptedPrompter(HAPPY));
     const { out } = await runWizard([], { prompter });
