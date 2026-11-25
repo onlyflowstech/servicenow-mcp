@@ -698,6 +698,9 @@ profile names it, bound to the tools that need it.
   on top. Suites authored in the instance are not checked by the server's table grants,
   and `atf.execute` stays opt-in.
 
+Attachment downloads refuse records on credential tables and on tables that
+extend them, and a few platform tables are never reachable whatever the grant.
+
 ## Denied exposure patterns
 
 Do not approve a deployment that has any of these properties:

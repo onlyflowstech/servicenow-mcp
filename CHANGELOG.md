@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sn_relationships` gives `meta.total` only when the whole list was walked: it is left out when the walk stopped at the page (more CIs may follow) and when a limit stopped it. It had been a count that depended on where the walk stopped.
 - Docs: a table whose chain is longer than 12 tables is treated the same way as one whose parent tables can't be read.
 
+### Security
+
+- Read tools and attachment downloads refuse more platform tables and fields that can hold credentials.
+
 ## [2.4.0] — 2026-11-25
 
 2.4.0 is the first stable release since 2.3.0. It contains everything published
