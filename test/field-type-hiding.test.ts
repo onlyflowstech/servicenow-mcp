@@ -569,16 +569,16 @@ describe("a child table whose parent link cannot be read", () => {
     "no sys_db_object row":
       'Table "u_vault_child" does not exist on this instance: sys_db_object has no row for it. Check the table name.',
     "an empty parent link": parentChainText(
-      'the sys_db_object row of "u_vault_child" does not name a valid parent',
-      OPT_OUT_ALONE
+      'the parent table of "u_vault_child" could not be read (the instance did not return its name to the integration user)',
+      GRANT_CHAIN
     ),
     "a parent reference with no name": parentChainText(
       'the parent table of "u_vault_child" could not be read (the instance did not return its name to the integration user)',
       GRANT_CHAIN
     ),
     "a parent name with no reference": parentChainText(
-      'the sys_db_object row of "u_vault_child" does not name a valid parent',
-      OPT_OUT_ALONE
+      'the parent table of "u_vault_child" could not be read (the instance did not return its name to the integration user)',
+      GRANT_CHAIN
     ),
     "a chain longer than 12 tables": parentChainText("its table hierarchy is more than 12 tables deep", OPT_OUT_ALONE),
   };

@@ -313,7 +313,7 @@ describe("payload view: refused and withheld", () => {
     const hints: Record<string, string> = {
       "no sys_db_object row": NOT_FOUND_HINT,
       "an empty parent link":
-        "Table hierarchies could not be read in full: the sys_db_object row of a table does not name a valid parent, so the payload is not shown.",
+        "Table hierarchies could not be read in full: the parent table of a table could not be read (the instance did not return its name to the integration user), so the payload is not shown.",
       "a parent reference with no name":
         "Table hierarchies could not be read in full: the parent table of a table could not be read (the instance did not return its name to the integration user), so the payload is not shown.",
       "a chain longer than 12 tables":

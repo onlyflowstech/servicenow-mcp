@@ -469,8 +469,13 @@ export function tableChainFromRow(
     if (hops === maxTables - 1) {
       // The last table read: its reference alone says whether the chain ends
       // there or goes on past the read.
-      const link = fieldText(row, parentLinkField(hops));
-      if (link === undefined) return chain(false, "malformed");
+      const linkField = parentLinkField(hops);
+      const link = fieldText(row, linkField);
+      if (link === undefined) {
+        // Absent: the instance left the link out of the row. Present but not
+        // text: the row is not shaped as expected.
+        return chain(false, Object.hasOwn(row, linkField) ? "malformed" : "parent_unreadable");
+      }
       return link.trim() === "" ? chain(true) : chain(false, "too_long");
     }
     const step = parentStepOf(row, parentLinkField(hops), parentNameField(hops));
@@ -489,7 +494,10 @@ type ParentStep = { readonly parent: string | null } | { readonly gap: ChainGap 
 /**
  * One parent link of a `sys_db_object` row: the parent's name, `null` when
  * the table extends nothing, or the gap when the row does not say. Both
- * fields must be present: an absent one is unknown, never empty.
+ * fields must be present: an absent one is unknown, never empty. A field the
+ * instance left out of the row (or a name left out of a row with a link) is
+ * a parent that could not be read; a field that is there but is not text is a
+ * malformed row.
  */
 function parentStepOf(
   row: Readonly<Record<string, unknown>>,
@@ -498,7 +506,17 @@ function parentStepOf(
 ): ParentStep {
   const link = fieldText(row, linkField);
   const name = fieldText(row, nameField);
-  if (link === undefined || name === undefined) return { gap: "malformed" };
+  const linkPresent = Object.hasOwn(row, linkField);
+  const namePresent = Object.hasOwn(row, nameField);
+  if ((linkPresent && link === undefined) || (namePresent && name === undefined)) {
+    return { gap: "malformed" };
+  }
+  if (link === undefined) return { gap: "parent_unreadable" };
+  if (name === undefined) {
+    // A link with no name field in the row: the parent's row is not shown to
+    // this account. An empty link with no name is an inconsistent row.
+    return { gap: link.trim() === "" ? "malformed" : "parent_unreadable" };
+  }
   const linkEmpty = link.trim() === "";
   const parent = name.trim().toLowerCase();
   if (linkEmpty && parent === "") return { parent: null };

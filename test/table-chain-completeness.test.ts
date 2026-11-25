@@ -61,17 +61,61 @@ describe("tableChainFromRow", () => {
     expect(unnamed.gap).toBe("parent_unreadable");
   });
 
-  it("is incomplete for an absent field, never empty", () => {
+  it("is incomplete for an absent field, never empty, and names a parent that could not be read", () => {
     for (const [candidate, maxTables] of [
+      // The link left out of the row, with or without its name.
       [{ name: "u_child", "super_class.name": "" }, 2],
+      [{ name: "u_child" }, 2],
+      [{ name: "u_child", "super_class.name": "u_parent" }, 2],
+      // A link with no name field at all.
+      [{ name: "u_child", super_class: LINK }, 2],
+      // The last hop's link left out.
+      [{ name: "u_child" }, 1],
+    ] as const) {
+      const chain = tableChainFromRow(candidate, "u_child", maxTables);
+      expect(chain.complete).toBe(false);
+      expect(chain.gap).toBe("parent_unreadable");
+      expect(chain.tables).toEqual(["u_child"]);
+    }
+  });
+
+  it("is incomplete and malformed for a field that is there but not text, or an empty link with its name left out", () => {
+    for (const [candidate, maxTables] of [
       [{ name: "u_child", super_class: "" }, 2],
       [{ name: "u_child", super_class: null, "super_class.name": "" }, 2],
-      [{ name: "u_child" }, 1],
+      [{ name: "u_child", super_class: { display_value: "x" }, "super_class.name": "" }, 2],
+      [{ name: "u_child", super_class: LINK, "super_class.name": 7 }, 2],
+      [{ name: "u_child", "super_class.name": { value: 3 } }, 2],
+      [{ name: "u_child", super_class: 12 }, 1],
+      [{ name: "u_child", super_class: null }, 1],
     ] as const) {
       const chain = tableChainFromRow(candidate, "u_child", maxTables);
       expect(chain.complete).toBe(false);
       expect(chain.gap).toBe("malformed");
     }
+  });
+
+  it("reads a link left out of one hop, or a hidden parent's empty name, as a parent that could not be read, never as the end of the chain", () => {
+    const levels = tableChainFields(12);
+    // A row-level-hidden parent: the link is there, every dot-walked name is empty.
+    const hiddenParent = Object.fromEntries([["name", "u_child"], ...levels.slice(1).map((field) => [field, ""])]);
+    hiddenParent.super_class = LINK;
+    expect(tableChainFromRow(hiddenParent, "u_child", 12)).toEqual({ tables: ["u_child"], complete: false, gap: "parent_unreadable" });
+    // A field-level ACL: the same row with the key left out.
+    const withoutLink = { ...hiddenParent };
+    delete withoutLink.super_class;
+    expect(tableChainFromRow(withoutLink, "u_child", 12)).toEqual({ tables: ["u_child"], complete: false, gap: "parent_unreadable" });
+    const withoutName = { ...hiddenParent };
+    delete withoutName["super_class.name"];
+    expect(tableChainFromRow(withoutName, "u_child", 12)).toEqual({ tables: ["u_child"], complete: false, gap: "parent_unreadable" });
+  });
+
+  it("keeps a present link on the last hop as too long, and an absent one as unreadable", () => {
+    const present = { name: "u_child", super_class: LINK, "super_class.name": "u_parent", "super_class.super_class": LINK };
+    expect(tableChainFromRow(present, "u_child", 2)).toMatchObject({ complete: false, gap: "too_long" });
+    const absent: Record<string, unknown> = { ...present };
+    delete absent["super_class.super_class"];
+    expect(tableChainFromRow(absent, "u_child", 2)).toMatchObject({ complete: false, gap: "parent_unreadable", tables: ["u_child", "u_parent"] });
   });
 
   it("is incomplete for a name with no reference, a parent that is not a table name, or a loop", () => {

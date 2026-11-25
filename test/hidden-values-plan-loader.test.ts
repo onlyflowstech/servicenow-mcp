@@ -319,6 +319,59 @@ describe("loadFieldTypesInPlan: unresolved tables", () => {
   });
 });
 
+describe("loadFieldTypesInPlan: a parent link or name the instance left out", () => {
+  const WITH_PARENT: World = { ...WORLD, tables: { ...WORLD.tables, u_orphan: "u_vendor" } };
+
+  it("names a parent that could not be read when the link is left out, and keeps the table unresolved", async () => {
+    const { instance, ops } = fake({ ...WITH_PARENT, withoutParentLinks: ["u_orphan"] });
+    const loaded = await loadFieldTypesInPlan(ops, ["u_orphan"]);
+    expectReadsWithin(instance, PLAN, PLAN_FIELD_TYPE_DOT_WALKS);
+    expect(loaded.chains.get("u_orphan")).toEqual({ tables: ["u_orphan"], complete: false, gap: "parent_unreadable" });
+    expect(hiddenTypedFields(loaded.types, "u_orphan")).toBeUndefined();
+    expect(classifyField(loaded.types, "u_orphan", "u_api_password")).toBe("unknown_type");
+  });
+
+  it("does the same when the link is there and its name is left out, and for a row-level-hidden parent", async () => {
+    for (const shape of ["name left out", "name empty"] as const) {
+      const { instance, ops } = fake(WITH_PARENT);
+      const inner = ops.get.bind(ops);
+      const patched = {
+        ...ops,
+        get: async (path: string, params?: Record<string, string>) => {
+          const answer = (await inner(path, params)) as { result: Record<string, unknown>[] };
+          if (!path.endsWith("/sys_db_object")) return answer;
+          for (const row of answer.result) {
+            if (row.name !== "u_orphan") continue;
+            if (shape === "name left out") delete row["super_class.name"];
+            else row["super_class.name"] = "";
+          }
+          return answer;
+        },
+      } as unknown as ServiceNowOperations;
+      const loaded = await loadFieldTypesInPlan(patched, ["u_orphan"]);
+      expectReadsWithin(instance, PLAN, PLAN_FIELD_TYPE_DOT_WALKS);
+      expect(loaded.chains.get("u_orphan"), shape).toEqual({ tables: ["u_orphan"], complete: false, gap: "parent_unreadable" });
+      expect(hiddenTypedFields(loaded.types, "u_orphan"), shape).toBeUndefined();
+    }
+  });
+
+  it("keeps a value that is there but not text as a malformed row", async () => {
+    const { instance, ops } = fake(WITH_PARENT);
+    const inner = ops.get.bind(ops);
+    const patched = {
+      ...ops,
+      get: async (path: string, params?: Record<string, string>) => {
+        const answer = (await inner(path, params)) as { result: Record<string, unknown>[] };
+        for (const row of answer.result) if (row.name === "u_orphan") row.super_class = 7;
+        return answer;
+      },
+    } as unknown as ServiceNowOperations;
+    const loaded = await loadFieldTypesInPlan(patched, ["u_orphan"]);
+    expectReadsWithin(instance, PLAN, PLAN_FIELD_TYPE_DOT_WALKS);
+    expect(loaded.chains.get("u_orphan")).toEqual({ tables: ["u_orphan"], complete: false, gap: "malformed" });
+  });
+});
+
 describe("loadFieldTypesInPlan: a child's row never un-hides its parent's type", () => {
   it("keeps an inherited hidden field hidden when the server returns a non-hidden row for it on the child", async () => {
     const world: World = {

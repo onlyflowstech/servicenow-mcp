@@ -240,7 +240,7 @@ describe("each chain gap, on the dispatcher", () => {
     {
       label: "a row with no parent link",
       fixture: { ...BASE, withoutParentLinks: ["u_vault_child"] },
-      text: chainText('the sys_db_object row of "u_vault_child" does not name a valid parent', ALONE),
+      text: chainText("the parent table of \"u_vault_child\" could not be read (the instance did not return its name to the integration user)", GRANT_CHAIN),
     },
     {
       label: "a chain longer than 12 tables",

@@ -680,7 +680,7 @@ describe("an extension chain that cannot be read in full", () => {
     "no sys_db_object row":
       "Field types could not be read: the instance returned no sys_db_object rows to the integration user (HTTP 200), so no values are shown.",
     "an empty parent link":
-      'Field types could not be confirmed: the sys_db_object row of "u_fake_client" does not name a valid parent, so no values are shown.',
+      'Field types could not be confirmed: the parent table of "u_fake_client" could not be read (the instance did not return its name to the integration user), so no values are shown.',
     "a parent reference with no name":
       'Field types could not be confirmed: the parent table of "u_fake_client" could not be read (the instance did not return its name to the integration user), so no values are shown.',
     "a chain longer than 12 tables":
